@@ -32,6 +32,7 @@ import { AskHost, Dialog, Menu, type MenuItem, Tip, Toaster, cn } from '@/ui/kit
 import { ClaudeBridge } from '@/features/ClaudeBridge';
 import { ErrorBoundary } from '@/ui/ErrorBoundary';
 import Workspace from '@/screens/Workspace';
+import mark from './assets/magnovalabs-mark.webp';
 const Overview = lazy(() => import('@/screens/Overview'));
 const MapScreen = lazy(() => import('@/screens/MapScreen'));
 const PageScreen = lazy(() => import('@/screens/PageScreen'));
@@ -82,16 +83,9 @@ const NAV = [
   }
 ] as const;
 
-export function Logo({ size = 30 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-      <path d="M16 7.5v8.5M16 16l-7.5 7M16 16l7.5 7" stroke="var(--magenta)" strokeWidth="2.2" strokeLinecap="round" fill="none" />
-      <circle cx="16" cy="6.5" r="4" fill="var(--plum)" />
-      <circle cx="7.5" cy="24" r="3.4" fill="var(--magenta)" />
-      <circle cx="24.5" cy="24" r="3.4" fill="var(--violet)" />
-      <circle cx="16" cy="16" r="2.4" fill="var(--plum)" />
-    </svg>
-  );
+// the MagnovaLabs mark
+export function Logo({ size = 34 }: { size?: number }) {
+  return <img src={mark} width={size} height={size} alt="" aria-hidden="true" className="flex-none" draggable={false} />;
 }
 
 function ProjectSwitcher({ onPick }: { onPick?: () => void }) {

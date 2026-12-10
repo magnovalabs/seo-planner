@@ -145,17 +145,14 @@ export default function Workspace() {
         lead="Each client holds one or more projects. A project is one topical map with its pages, keyword data and tracking."
         actions={
           <>
-            <Menu
-              trigger={
-                <button className="btn btn-outline">
-                  <DownloadSimple size={16} /> Backup
-                </button>
-              }
-              items={[
-                { label: 'Download a backup file', icon: <DownloadSimple size={15} />, onSelect: backup, hint: 'no passwords inside' },
-                { label: hasDemo ? 'Remove the demo clients' : 'Load the demo clients', icon: <Briefcase size={15} />, onSelect: () => (hasDemo ? removeDemo() : loadDemo().then(ok => ok && toast('Demo clients loaded. Open one to look around.'))) }
-              ]}
-            />
+            <button className="btn btn-outline" onClick={() => (hasDemo ? removeDemo() : loadDemo().then(ok => ok && toast('Demo clients loaded. Open one to look around.')))}>
+              <Briefcase size={16} /> {hasDemo ? 'Remove the demo' : 'Load the demo'}
+            </button>
+            <Tip content="Every client and project in one file. No passwords or keys go into it.">
+              <button className="btn btn-outline" onClick={backup}>
+                <DownloadSimple size={16} /> Download a backup
+              </button>
+            </Tip>
             <FileButton accept=".json,application/json" onFiles={restore}>
               <UploadSimple size={16} /> Open a backup or shared project
             </FileButton>
@@ -186,7 +183,7 @@ export default function Workspace() {
           <section key={c.id} className="tile">
             <div className="flex flex-wrap items-start gap-3">
               <span className="avatar !h-11 !w-11 !text-[14px]">{(c.name || 'C').replace(/^Demo · /, '').slice(0, 2).toUpperCase()}</span>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-[180px] flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="t-title">{c.name || 'Unnamed client'}</h2>
                   {c.demo && <span className="chip chip-violet">Demo</span>}
@@ -195,24 +192,27 @@ export default function Workspace() {
                   {[c.niche || 'No niche set', c.website ? c.website.replace(/^https?:\/\//, '') : 'No website set'].join(' · ')}
                 </div>
               </div>
-              <button className="btn btn-outline btn-sm" onClick={() => addProject(c, false)}>
-                <FolderPlus size={15} /> New project
-              </button>
-              <Menu
-                trigger={
-                  <button className="btn btn-ghost btn-sm btn-icon" aria-label={`More for ${c.name}`}>
-                    <DotsThree size={18} weight="bold" />
-                  </button>
-                }
-                items={[
-                  { label: 'Rename client', icon: <PencilSimple size={15} />, onSelect: () => editClient(c, 'name', 'Client name') },
-                  { label: 'Set niche', icon: <PencilSimple size={15} />, onSelect: () => editClient(c, 'niche', 'Niche or industry') },
-                  { label: 'Set website', icon: <PencilSimple size={15} />, onSelect: () => editClient(c, 'website', 'Website address') },
-                  { label: 'New project with an example map', icon: <Plus size={15} />, onSelect: () => addProject(c, true) },
-                  'sep',
-                  { label: 'Remove client', icon: <Trash size={15} />, danger: true, onSelect: () => removeClient(c) }
-                ]}
-              />
+              {/* the two actions wrap together under the name on a narrow screen */}
+              <div className="flex items-center gap-1.5">
+                <button className="btn btn-outline btn-sm" onClick={() => addProject(c, false)}>
+                  <FolderPlus size={15} /> New project
+                </button>
+                <Menu
+                  trigger={
+                    <button className="btn btn-ghost btn-sm btn-icon" aria-label={`More for ${c.name}`}>
+                      <DotsThree size={18} weight="bold" />
+                    </button>
+                  }
+                  items={[
+                    { label: 'Rename client', icon: <PencilSimple size={15} />, onSelect: () => editClient(c, 'name', 'Client name') },
+                    { label: 'Set niche', icon: <PencilSimple size={15} />, onSelect: () => editClient(c, 'niche', 'Niche or industry') },
+                    { label: 'Set website', icon: <PencilSimple size={15} />, onSelect: () => editClient(c, 'website', 'Website address') },
+                    { label: 'New project with an example map', icon: <Plus size={15} />, onSelect: () => addProject(c, true) },
+                    'sep',
+                    { label: 'Remove client', icon: <Trash size={15} />, danger: true, onSelect: () => removeClient(c) }
+                  ]}
+                />
+              </div>
             </div>
 
             <div className="mt-4 flex flex-col gap-2">

@@ -59,12 +59,17 @@ const ok = (name, pass, extra = '') => { results.push([pass ? 'PASS' : 'FAIL', n
 
   const go = async r => { await page.goto(base + '#/' + r); await page.waitForTimeout(700); };
 
+  // a first visit opens with the demo already loaded, on its overview
   await page.goto(base + '#/');
   await page.waitForSelector('h1');
-  await page.getByRole('button', { name: /Load the demo/ }).first().click();
   await page.waitForTimeout(900);
+  ok('a first visit opens on the demo overview', /#\/overview$/.test(page.url()) && /Dental implants hub/.test(await page.locator('h1').first().innerText()), page.url().replace(base, ''));
   const pageId = await page.evaluate(() => new Promise(res => { const r = indexedDB.open('seo-planner', 1); r.onsuccess = () => { const g = r.result.transaction('kv').objectStore('kv').get('workspace'); g.onsuccess = () => { const ws = JSON.parse(g.result); const c = ws.clients.find(x => x.id === ws.current?.client) || ws.clients[0]; const pr = c.projects.find(x => x.id === ws.current?.project) || c.projects[0]; res(pr.map.clusters[0].topics[0].id); }; }; }));
   ok('demo loads', !!pageId);
+  await go('');
+  ok('Clients & projects has a visible demo button', (await page.getByRole('button', { name: 'Remove the demo' }).count()) === 1);
+  const own = await page.evaluate(() => new Promise(res => { const r = indexedDB.open('seo-planner', 1); r.onsuccess = () => { const g = r.result.transaction('kv').objectStore('kv').get('workspace'); g.onsuccess = () => { const ws = JSON.parse(g.result); const c = ws.clients.find(x => !x.demo); res(c ? c.projects[0].map.pillar : ''); }; }; }));
+  ok('the demo leaves your own project alone', own === 'Complete Guide to SEO', own);
 
   // ---- WordPress: connect, test, save a draft, update it, read the site's pages
   await go('settings?tab=wordpress');

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { S } from './state.js';
-import { loadDemo } from './host.js';
+import { loadDemo, removeDemo, wantsDemo } from './host.js';
 import { cur, fixWorkspace, newClient, newProject, pages, starter } from './model.js';
 import { readability, slugify } from './utils.js';
 import { audit, classifyIntent, issuesFor, jsonLd, keywordIndex, suggestMeta, suggestTitle } from './seo.js';
@@ -73,11 +73,42 @@ describe('the demo workspace', () => {
     expect(g === null || g.nodes.size > 0).toBe(true);
     expect(siteRows().length).toBeGreaterThan(10);
   });
+  it('leaves the open project alone when it is loaded', async () => {
+    freshWorkspace();
+    const own = cur().project;
+    own.map.pillar = 'My own pillar';
+    const before = JSON.stringify(own.map);
+    await loadDemo();
+    expect(JSON.stringify(own.map)).toBe(before);
+    expect(own.map).not.toBe(cur().project.map);
+    expect(S.holdSave).toBe(false);
+  });
   it('survives a backup round trip without API keys', () => {
     S.ws.settings.anthropicKey = 'sk-ant-test';
     const out = exportableWorkspace();
     expect(out.settings.anthropicKey).toBeUndefined();
     const back = fixWorkspace(JSON.parse(JSON.stringify(out)));
     expect(back.clients.length).toBe(S.ws.clients.length);
+  });
+});
+
+describe('the demo on first open', () => {
+  it('is added once, and never again after it is removed', async () => {
+    freshWorkspace();
+    expect(wantsDemo(S.ws)).toBe(true);
+    await loadDemo();
+    expect(S.ws.demoSeen).toBe(true);
+    expect(wantsDemo(S.ws)).toBe(false);
+    removeDemo();
+    expect(S.ws.clients.some(c => c.demo)).toBe(false);
+    expect(wantsDemo(S.ws)).toBe(false);
+  });
+  it('is not added to a workspace that holds work', () => {
+    freshWorkspace();
+    cur().project.datasets.push({ id: 'd1', name: 'Keywords', cols: ['query'], rows: [['dentist']] });
+    expect(wantsDemo(S.ws)).toBe(false);
+    freshWorkspace();
+    S.ws.clients[0].projects.push(newProject('Second project', starter()));
+    expect(wantsDemo(S.ws)).toBe(false);
   });
 });

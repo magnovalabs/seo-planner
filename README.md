@@ -6,7 +6,7 @@ It runs in the browser. There is no server and no sign-up. Your work is saved in
 
 **Open it: https://magnovalabs.github.io/seo-planner/**
 
-On the first screen, press **Load the demo** to see every screen filled with sample data (a dental clinic and a nutrition shop). One click removes it again.
+The first visit opens on a demo: two sample clients (a dental clinic and a nutrition shop) with every screen filled, so you can see how each part works before you add your own. **Remove the demo** on Clients & projects takes it away, and **Load the demo** brings it back. Your own projects are not touched either way.
 
 ## What is in it
 

@@ -22,5 +22,7 @@ export const S = /** @type {any} */ ({
   _metaCtx: undefined,
   mapScroll: 0,
   theme: '',
-  firstRun: false
+  firstRun: false,
+  // true while S.map points at a map that is not the open project's (the demo is being built): save() waits
+  holdSave: false
 });

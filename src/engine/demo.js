@@ -20,6 +20,21 @@ export function demoRng(seed) {
 
 export const DEMO_ORIGIN = 'https://brightsmile.example';
 
+// Runs fn with the engine pointed at a demo map. Saving waits meanwhile: a save would write that map
+// into the project that is open, which is someone's own work.
+function onMap(m, fn) {
+  const map = S.map,
+    hold = S.holdSave;
+  S.map = m;
+  S.holdSave = true;
+  try {
+    return fn();
+  } finally {
+    S.map = map;
+    S.holdSave = hold;
+  }
+}
+
 export const DEMO_SITE = {
   pillar: [
     'Dental Implants: The Complete Guide',
@@ -505,13 +520,7 @@ Ready to get your exact price? Book a free implant consultation with BrightSmile
 }
 
 export function suggestLinksFor(m, e) {
-  const saved = S.map;
-  S.map = m;
-  try {
-    suggestLinks(e);
-  } finally {
-    S.map = saved;
-  }
+  onMap(m, () => suggestLinks(e));
 }
 
 export function demoDatasets(m, rng) {
@@ -1470,9 +1479,7 @@ export function demoWebsite(proj0) {
     meta: { status: 'Idea' }
   });
   sp('Privacy policy', 'Legal / policy', '', 'privacy-policy', '', { meta: { status: 'Published' } });
-  const saved = S.map;
-  S.map = m;
-  try {
+  onMap(m, () => {
     categoriesFromClusters();
     const T = taxo(),
       posts = pagesOf(m).filter(e => e.type === 'Supporting topic');
@@ -1509,9 +1516,7 @@ export function demoWebsite(proj0) {
         'Dental Implant Treatment, Full Mouth Implants, All-on-4 Implants and Same-Day Teeth at BrightSmile Dental Clinic';
     const about = ents.find(e => /about/i.test(e.page.name || ''));
     if (about) about.page.brief['SEO title'] = 'About';
-  } finally {
-    S.map = saved;
-  }
+  });
 }
 
 export function demoExtras(proj0, rng) {

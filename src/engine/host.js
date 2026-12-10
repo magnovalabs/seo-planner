@@ -109,7 +109,7 @@ function persist() {
 export const flushSave = () => writing;
 
 export function save() {
-  if (!S.ws) return false;
+  if (!S.ws || S.holdSave) return false;
   const c = cur();
   c.project.map = S.map;
   c.project.updatedAt = new Date().toISOString();
@@ -158,6 +158,14 @@ function firstWorkspace() {
   c.projects.push(newProject(legacy ? 'My topic map' : 'Example project', legacy || starter()));
   return { version: 2, settings: {}, clients: [c], current: { client: c.id, project: c.projects[0].id } };
 }
+// The demo opens by itself for a workspace that has never had it and holds no work yet: one project,
+// no imported data. Once the demo has been loaded or removed, it is never added again.
+export function wantsDemo(w) {
+  if (!w || w.demoSeen || w.clients.some(c => c.demo)) return false;
+  const projects = w.clients.flatMap(c => c.projects);
+  return projects.length === 1 && !projects[0].datasets.length;
+}
+
 export async function boot() {
   let w = null;
   try {
@@ -181,6 +189,15 @@ export async function boot() {
   dataVersion++;
   setSave('Changes save automatically in this browser');
   if (S.pendingSave || !w) save();
+  if (wantsDemo(S.ws) && (await loadDemo())) {
+    const own = S.ws.clients.find(c => !c.demo);
+    toast(
+      w && own
+        ? `A demo client is added so every screen has something to show. Your own project is still under “${own.name}”.`
+        : 'This is a demo client, so every screen has something to show. Remove it any time under Clients & projects.'
+    );
+    if (!location.hash || location.hash === '#' || location.hash === '#/') location.hash = '#/overview';
+  }
   try {
     if (navigator.storage?.persisted && !(await navigator.storage.persisted())) navigator.storage.persist?.();
   } catch {}
@@ -266,6 +283,7 @@ export async function loadDemo() {
   });
   fit.projects.push(fp);
   S.ws.clients.unshift(dental, fit);
+  S.ws.demoSeen = true;
   S.ws.current = { client: dental.id, project: dental.projects[0].id };
   S.map = dental.projects[0].map;
   S.undoState = null;
