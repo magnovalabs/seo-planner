@@ -57,6 +57,8 @@ npm run build     # type-check, then build to dist/
 
 The build uses relative paths and hash links, so `dist/` runs from any folder or static host.
 
+`scripts/walk.cjs` clicks through the main flows in a real browser: the demo, WordPress (test, draft, update, a page that went live, a deleted post, reading the site back), tasks, AI prompts, clustering, the report and a reload. WordPress there is a pretend site inside the script, and every other outside request is blocked. How to run it is at the top of the file. It needs Playwright, so it is not part of `npm test`.
+
 ## Deploy
 
 Every push to `main` runs [`.github/workflows/pages.yml`](.github/workflows/pages.yml): install, test, build, then publish `dist/` to GitHub Pages.
@@ -84,7 +86,7 @@ Stack: React 19, TypeScript, Vite, Tailwind CSS 4, Radix primitives, Phosphor ic
 - Render lists with plain functions and keys. A component declared inside another component remounts on every change and drops the text cursor.
 - Charts use the `--viz-*` colours in `src/index.css`. Both modes were checked for colour-blind separation and contrast.
 - Keep the first load small. Large libraries load on first use, as the Claude library and the demo data already do.
-- Test WordPress against a copy or a mock, never a live client site.
+- Test WordPress against a copy or the pretend site in `scripts/walk.cjs`, never a live client site. Run the walk-through before a release.
 
 ## Research
 
