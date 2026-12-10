@@ -10,6 +10,7 @@ import { linkGraph } from './links.js';
 import { perfIndex } from './performance.js';
 import { siteRows } from './site.js';
 import { exportableWorkspace } from './storage.js';
+import { competitorModel, coverageScore, extractPage, gapCsv, gapReport, ownPageData, pageAddress, savedPageHtml, termCounts } from './competitor.js';
 
 function freshWorkspace() {
   const c = newClient('Test client');
@@ -110,5 +111,67 @@ describe('the demo on first open', () => {
     freshWorkspace();
     S.ws.clients[0].projects.push(newProject('Second project', starter()));
     expect(wantsDemo(S.ws)).toBe(false);
+  });
+});
+
+describe('the competitor gap', () => {
+  it('keeps web and e-mail addresses out of the topic terms', () => {
+    const t = termCounts('Read https://www.healthline.com/dental/implants and mail info@clinic.com about dental implants.');
+    expect(t.get('dental implants')).toBe(1);
+    expect([...t.keys()].some(k => /https|healthline|www|clinic com/.test(k))).toBe(false);
+  });
+  it('finds where a pasted or saved page came from', () => {
+    expect(pageAddress('<html><head><link rel="canonical" href="https://a-site.com/implants"></head></html>')).toBe('https://a-site.com/implants');
+    expect(pageAddress('<meta content="https://b-site.com/x" property="og:url">')).toBe('https://b-site.com/x');
+    expect(pageAddress('<!-- saved from url=(0024)https://c-site.com/page -->\n<html></html>')).toBe('https://c-site.com/page');
+    expect(pageAddress('just some text about implants')).toBe('');
+  });
+  it('opens a single-file page saved from the browser', () => {
+    const mhtml = [
+      'From: <Saved by Blink>',
+      'Snapshot-Content-Location: https://d-site.com/guide',
+      'MIME-Version: 1.0',
+      'Content-Type: multipart/related;',
+      '\ttype="text/html";',
+      '\tboundary="----MultipartBoundary--x1----"',
+      '',
+      '',
+      '------MultipartBoundary--x1----',
+      'Content-Type: text/html',
+      'Content-Transfer-Encoding: quoted-printable',
+      'Content-Location: https://d-site.com/guide',
+      '',
+      '<html><head><title>Implant guide</title></head><body><article><h2 class=3D"x">Costs</h2><p>Caf=C3=A9 pri=',
+      'ces and dental implants.</p></article></body></html>',
+      '------MultipartBoundary--x1------',
+      ''
+    ].join('\r\n');
+    expect(pageAddress(mhtml)).toBe('https://d-site.com/guide');
+    const html = savedPageHtml(mhtml, 'guide.mhtml');
+    const ex = extractPage(html, 'https://d-site.com/guide');
+    expect(ex.title).toBe('Implant guide');
+    expect(ex.headings[0].text).toBe('Costs');
+    expect(ex.text).toContain('Café prices and dental implants.');
+    expect(savedPageHtml('<html><body>plain</body></html>', 'page.html')).toBe('<html><body>plain</body></html>');
+  });
+  it('compares the demo page with its competitors', async () => {
+    freshWorkspace();
+    await loadDemo();
+    const e = pages().find(x => x.page.competitors?.items?.length);
+    expect(e).toBeTruthy();
+    S.compMemo = null;
+    const model = competitorModel(e.page);
+    expect(model.n).toBe(5);
+    expect(model.terms.length).toBeGreaterThan(10);
+    const own = ownPageData(e.page);
+    const score = coverageScore(own, model).score;
+    expect(score).toBeGreaterThanOrEqual(0);
+    expect(score).toBeLessThanOrEqual(100);
+    expect(gapReport(e.page, model, own)).toContain('## Missing topic terms');
+    expect(gapCsv(e.page, model, own).split('\r\n')[0]).toContain('Topic coverage %');
+    // leaving a page out changes the comparison
+    e.page.competitors.items[0].include = false;
+    S.compMemo = null;
+    expect(competitorModel(e.page).n).toBe(4);
   });
 });

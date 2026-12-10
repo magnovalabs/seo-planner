@@ -2,6 +2,8 @@
 // put Claude's answer back into the project. The same prompt works two ways: run here with the user's own
 // API key, or copied into any Claude chat and the answer pasted back.
 import { S } from '@/engine/state.js';
+import { competitorModel, gapReport, ownPageData } from '@/engine/competitor.js';
+import { mergeAiEntities } from '@/engine/entities.js';
 import { destructive } from '@/engine/host.js';
 import { applyStructure, parseStructure } from '@/engine/importers.js';
 import { newCluster, newTopic } from '@/engine/model.js';
@@ -340,8 +342,78 @@ export const JOBS: Job[] = [
       });
       return 'Draft placed in the Write tab. The page status is now “Writing”.';
     }
+  },
+  {
+    id: 'gapplan',
+    label: 'Plan how to beat the competitor pages',
+    what: 'Claude reads this page’s competitor gap (terms, sections, questions, titles) and writes a short plan to outrank the compared pages. The plan is kept on the Competitors tab.',
+    needsPage: true,
+    answer: 'markdown',
+    system: STRATEGIST,
+    maxTokens: 4000,
+    build: (page, note) => {
+      const e = need(page);
+      const model = gapModel(e);
+      return `Based on this competitor gap analysis for the keyword "${gapKeyword(e)}", write a prioritised action plan of at most 12 bullet points to improve our page so it can outrank the compared pages. Be specific: which sections to add, which terms and questions to cover, internal and outside links, the title and meta description, and trust signals (E-E-A-T). Plain Markdown.${note ? '\n\nExtra direction from the SEO: ' + note : ''}\n\n${gapReport(e.page, model, ownPageData(e.page))}`;
+    },
+    apply: (answer, page) => {
+      const e = need(page);
+      const text = answer.replace(/^```(?:markdown|md)?\s*/i, '').replace(/```\s*$/, '').trim();
+      if (!text) throw new Error('This answer is empty.');
+      destructive('Action plan from Claude saved', () => {
+        (e.page.competitors ||= { keyword: '', items: [], serp: null }).plan = { text, at: today() };
+      });
+      return 'Action plan saved. It shows under “Overview and scores” on the Competitors tab.';
+    }
+  },
+  {
+    id: 'gapentities',
+    label: 'Find the entities on the competitor pages',
+    what: 'Claude reads the compared pages and lists the named things and key concepts they use for this topic, with how important each one is. They join the entity table on the Competitors tab.',
+    needsPage: true,
+    answer: 'json',
+    system: STRATEGIST,
+    maxTokens: 6000,
+    build: (page, note) => {
+      const e = need(page);
+      const model = gapModel(e);
+      const sample = model.items.map((x: any, i: number) => `### Competitor ${i + 1}: ${x.ex.title}\n${x.ex.text.slice(0, 6000)}`).join('\n\n');
+      return `Extract the important named entities and key concepts these competitor pages use to cover the topic "${gapKeyword(e)}". Include people, organisations, products and brands, places, medical or technical concepts, procedures and important attributes. Give up to 60, most important first, each with a salience from 0 to 1 for how important it is to the topic.${note ? '\n\nExtra direction from the SEO: ' + note : ''}\n\n${JSON_ONLY} Shape:\n{"type":"entities","entities":[{"name":"bone graft","type":"Concept","salience":0.8}]}\n\n${sample}`;
+    },
+    apply: (answer, page) => {
+      const e = need(page);
+      const data = parseJsonAnswer<any>(answer);
+      const rows = (Array.isArray(data) ? data : data?.entities || []).filter((x: any) => x?.name && String(x.name).trim());
+      if (!rows.length) throw new Error('No entities found in this answer.');
+      destructive('Entities from Claude added to the competitor analysis', () => {
+        const C = (e.page.competitors ||= { keyword: '', items: [], serp: null });
+        C.aiEntities = mergeAiEntities(
+          C.aiEntities,
+          rows.map((x: any) => ({ name: String(x.name).trim(), type: entityTypeOf(x.type), salience: Math.max(0, Math.min(1, Number(x.salience) || 0.3)), source: 'Claude' }))
+        );
+      });
+      S.semMemo = null;
+      return `${rows.length} entities from Claude added to the entity table on the Competitors tab.`;
+    }
   }
 ];
+
+// the competitor jobs need loaded competitor pages
+function gapModel(e: PageEntry): any {
+  const model = competitorModel(e.page);
+  if (!model) throw new Error('This page has no competitor pages with content yet. Add them on its Competitors tab first.');
+  return model;
+}
+const gapKeyword = (e: PageEntry) => (e.page.competitors?.keyword || e.page.brief?.['Primary keyword'] || nameOf(e.page)).trim();
+// Claude's entity types, in the names the entity table uses
+function entityTypeOf(t: unknown) {
+  const s = String(t || '').toLowerCase();
+  if (/person|people/.test(s)) return 'Person';
+  if (/organi[sz]ation|company|brand/.test(s)) return /brand/.test(s) ? 'Product / brand' : 'Organization';
+  if (/place|location|city|country/.test(s)) return 'Place';
+  if (/product/.test(s)) return 'Product / brand';
+  return 'Concept / thing';
+}
 
 export const jobById = (id: string) => JOBS.find(j => j.id === id)!;
 

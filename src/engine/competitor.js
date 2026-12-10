@@ -144,9 +144,64 @@ export function asHtml(text) {
     : `<html><body><article>${mdToHtml(text)}</article></body></html>`;
 }
 
+// The address a pasted or saved page came from: a browser's save note, the canonical link or og:url.
+// Links on the page can only be told apart as internal or outside when the address is known.
+export function pageAddress(text) {
+  const head = String(text || '').slice(0, 300000);
+  const m =
+    head.match(/^Snapshot-Content-Location:\s*(https?:\/\/\S+)/im) ||
+    head.match(/<!--\s*saved from url=\(\d+\)(https?:\/\/[^\s>]+?)\s*-->/i) ||
+    head.match(/<link\b[^>]*\brel=["']?canonical\b[^>]*\bhref=["']([^"']+)["']/i) ||
+    head.match(/<link\b[^>]*\bhref=["']([^"']+)["'][^>]*\brel=["']?canonical\b/i) ||
+    head.match(/<meta\b[^>]*\bproperty=["']og:url["'][^>]*\bcontent=["']([^"']+)["']/i) ||
+    head.match(/<meta\b[^>]*\bcontent=["']([^"']+)["'][^>]*\bproperty=["']og:url["']/i);
+  const u = (m?.[1] || '').replace(/&amp;/g, '&');
+  return /^https?:\/\/[^\s/]+\.[^\s/]+/i.test(u) ? u : '';
+}
+
+// A page saved from the browser: .html as it is, or a single-file .mhtml (Chrome's "Webpage, Single File"),
+// whose HTML part is quoted-printable or base64 inside a MIME message.
+export function savedPageHtml(text, name = '') {
+  const s = String(text || '');
+  if (!/\.mht(ml)?$/i.test(name) && !/^MIME-Version:/im.test(s.slice(0, 3000))) return s;
+  const boundary = s.slice(0, 5000).match(/boundary="?([^";\r\n]+)"?/i)?.[1];
+  const part = (boundary ? s.split('--' + boundary) : [s]).find(x => /Content-Type:\s*text\/html/i.test(x.slice(0, 800)));
+  if (!part) return s;
+  const cut = part.search(/\r?\n\r?\n/);
+  if (cut < 0) return s;
+  const headers = part.slice(0, cut),
+    body = part.slice(cut).replace(/^\s+/, '');
+  const enc = (headers.match(/Content-Transfer-Encoding:\s*([\w-]+)/i)?.[1] || '').toLowerCase();
+  let bytes;
+  if (enc === 'base64') {
+    try {
+      bytes = Uint8Array.from(atob(body.replace(/\s+/g, '')), c => c.charCodeAt(0));
+    } catch {
+      return s;
+    }
+  } else if (enc === 'quoted-printable') {
+    const q = body.replace(/=\r?\n/g, ''),
+      out = [];
+    for (let i = 0; i < q.length; i++) {
+      const hex = q[i] === '=' ? q.slice(i + 1, i + 3) : '';
+      if (/^[0-9A-F]{2}$/i.test(hex)) {
+        out.push(parseInt(hex, 16));
+        i += 2;
+      } else out.push(q.charCodeAt(i) & 0xff);
+    }
+    bytes = new Uint8Array(out);
+  } else return body;
+  return new TextDecoder('utf-8').decode(bytes);
+}
+
+// web and e-mail addresses are not topic terms: without this, “https://site.com/page” turns into “https site com”
+const ADDRESS_RE =
+  /\b(?:https?:\/\/|www\.)\S+|\b[\w.+-]+@[\w-]+\.[\w.-]+|\b(?:[a-z0-9-]+\.)+(?:com|org|net|io|co|uk|in|au|ca|de|fr|es|it|nl|ch|info|biz|gov|edu|health|example)\b(?:\/\S*)?/gi;
+
 export function termCounts(text) {
   const words =
       String(text)
+        .replace(ADDRESS_RE, ' ')
         .toLowerCase()
         .match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) || [],
     m = new Map();
@@ -483,7 +538,7 @@ export function topFixes(p, model, own, termRows, heads, questions, ownCheck, al
   if (own.empty)
     out.push({
       impact: 'High',
-      text: 'Write or paste your article in the Content editor so it can be compared properly.'
+      text: 'Write or paste your article in the Write tab so it can be compared properly.'
     });
   if (own.words < model.medWords * 0.85)
     out.push({
@@ -600,7 +655,7 @@ export function gapReport(p, model, own) {
   return [
     `# Competitor gap: ${rawName(p)}`,
     `Keyword: ${kw}`,
-    `Competitors analysed: ${model.items.map(x => x.url).join(', ')}`,
+    `Competitors analysed: ${model.items.map(x => (/^https?:/i.test(x.url || '') ? x.url : x.title || 'a pasted page')).join(', ')}`,
     '',
     `Word count: you ${own.words}, competitor median ${Math.round(model.medWords)}`,
     `H2 sections: you ${own.headings.filter(x => x.level === 2).length}, competitor median ${model.medH2}`,

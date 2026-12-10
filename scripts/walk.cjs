@@ -162,6 +162,55 @@ const ok = (name, pass, extra = '') => { results.push([pass ? 'PASS' : 'FAIL', n
   await page.waitForTimeout(300);
   ok('a clustering row opens with its terms', (await page.getByText('Search terms for this one page').count()) === 1);
 
+  // ---- Competitor gap: add a page by hand (pasted, so nothing is fetched), every view, CSV, paste again, remove
+  await go('page/' + encodeURIComponent(pageId) + '/competitors');
+  const cards = () => page.locator('[aria-label^="Remove "]').count();
+  const c0 = await cards();
+  ok('the demo page compares with five pages', c0 === 5, String(c0));
+  ok('the add-by-hand form is on the page', (await page.getByRole('heading', { name: 'Add a competitor by hand' }).count()) === 1);
+  await page.getByLabel('Competitor page address').fill('https://rival-clinic.example/implants');
+  await page.getByLabel('Competitor page source or text').fill('<html><head><title>Rival implants guide</title><meta name="description" content="Implant prices and steps."></head><body><article><h1>Implants</h1><h2>Dental implant cost</h2><p>Dental implant cost depends on the bone graft and the crown.</p><h2>Dental implant procedure</h2><p>The dental implant procedure takes two visits.</p><a href="/booking">Book</a><a href="https://www.ada.org/implants">ADA</a></article></body></html>');
+  await page.getByRole('button', { name: 'Add the competitor' }).click();
+  await page.waitForTimeout(500);
+  ok('a pasted competitor is added', (await cards()) === c0 + 1 && (await page.getByText('Rival implants guide').count()) > 0);
+  ok('the form is cleared after adding', (await page.getByLabel('Competitor page address').inputValue()) === '');
+  const views = [
+    ['Overview and scores', /Scoreboard[\s\S]*Top fixes for your page/],
+    ['Keywords and terms', /Your target keywords on each page/],
+    ['Entities and semantics', /Entity coverage[\s\S]*Groups of related terms/],
+    ['Headings', /Heading outlines side by side/],
+    ['Questions', /Add every open question to the brief/],
+    ['Linking', /Sources they cite[\s\S]*Their internal links/],
+    ['Title, meta and tone', /Tone and readability/],
+    ['Expert checklist', /Checklist score/]
+  ];
+  const gapTab = name => page.getByRole('tablist', { name: 'Gap views' }).getByRole('tab', { name, exact: true });
+  const missingViews = [];
+  for (const [name, re] of views) {
+    await gapTab(name).click();
+    await page.waitForTimeout(250);
+    if (!re.test(await page.locator('[role="tabpanel"]').innerText())) missingViews.push(name);
+  }
+  ok('every gap view opens with its content', missingViews.length === 0, missingViews.join(', '));
+  ok('the open view is kept in the address', /[?&]gap=checklist/.test(page.url()), page.url().replace(base, ''));
+  await gapTab('Keywords and terms').click();
+  await page.waitForTimeout(250);
+  const kwBefore = await page.getByText('In the keywords', { exact: true }).count();
+  await page.getByRole('tabpanel').getByRole('button', { name: 'Keyword', exact: true }).first().click();
+  await page.waitForTimeout(300);
+  ok('a missing term can be added to the keywords', (await page.getByText('In the keywords', { exact: true }).count()) === kwBefore + 1);
+  const [csv] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download CSV' }).click()]);
+  ok('the gap downloads as CSV', /-competitor-gap\.csv$/.test(csv.suggestedFilename()), csv.suggestedFilename());
+  const rival = page.locator('.well', { hasText: 'Rival implants guide' }).first();
+  await rival.getByRole('button', { name: 'Paste the page' }).click();
+  await page.getByLabel('Pasted page').fill('<html><head><title>Rival implants guide</title></head><body><article><h2>Implant cost in 2026</h2><p>Prices changed this year for every dental implant.</p></article></body></html>');
+  await page.getByRole('button', { name: 'Use this page' }).click();
+  await page.waitForTimeout(400);
+  ok('pasting a page again replaces what was read', (await page.getByRole('dialog').count()) === 0 && /\b1[0-9] words\b|\b[0-9] words\b/.test(await rival.innerText()), (await rival.innerText()).split('\n').find(l => /words/.test(l)));
+  await page.getByRole('button', { name: 'Remove rival-clinic.example' }).click();
+  await page.waitForTimeout(400);
+  ok('a competitor can be removed, with Undo offered', (await cards()) === c0 && (await page.getByRole('button', { name: 'Undo' }).count()) > 0);
+
   // ---- Map: the pillar is drawn
   await go('map');
   const mapText0 = await page.locator('main').innerText().catch(() => '');

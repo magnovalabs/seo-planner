@@ -18,7 +18,7 @@ The first visit opens on a demo: two sample clients (a dental clinic and a nutri
 | | Clustering | Groups search terms that share Google results, names the page each group needs, ranks the ideas, and adds them to the map. |
 | | Site structure | The site's page tree, categories and tags. Reads the existing pages and posts from WordPress. |
 | | Titles & meta | Every title and description with length bars and the fixes still open. |
-| Page | Brief, Write, Entities, Links, Competitors, Publish | The brief, a draft editor with a live score, the entities the page should cover, the internal links it should carry and receive, competitor pages to compare with, then **Save to WordPress as a draft**. |
+| Page | Brief, Write, Entities, Links, Competitors, Publish | The brief, a draft editor with a live score, the entities the page should cover, the internal links it should carry and receive, a competitor gap, then **Save to WordPress as a draft**. The competitor gap sets the page next to the pages that rank (found on Google, typed in, pasted, or uploaded as saved pages) in eight views: scores, terms, entities, headings, questions, links, titles and tone, and an expert checklist. |
 | Measure | Performance | Clicks, impressions, click rate and position against a comparison period, with notes on the chart, a rank tracker, quick wins and a change log. |
 | | Site audit | Issues from a crawl export, the sitemap and Search Console, most serious first, each with what to do and why. |
 | | AI visibility | The prompts people ask ChatGPT, Gemini, Perplexity and Google's AI answers, whether you are cited, and who is cited instead. |
@@ -35,8 +35,8 @@ All optional. Each one uses your own account and key.
 - **Google Search Console and GA4.** Live sync through Google sign-in. Create an OAuth Client ID in Google Cloud and add the address you open the planner from as an Authorized JavaScript origin. Uploading the exports works without it.
 - **Google results (SERP).** A Serper or DataForSEO key. Clustering and competitor discovery use it. Each lookup is paid by your account, so clustering asks before it reads a batch.
 - **WordPress.** Your site address, user name and an Application Password (WordPress → Users → Profile). It can test the login, save a page as a draft, update that same post later, and read the site's pages and posts into the plan. A page goes in as a draft unless you choose another status. An update keeps the status the post has in WordPress, and the planner asks before it changes a live page or publishes one.
-- **Claude.** Your own API key from the Claude Console. The **Claude desk** runs eight jobs on the project's own data: find missing topics, fill a brief, plan an outline, map the entities, suggest internal links, write the missing titles and descriptions, list the questions AI search will ask, and write a first draft. Without a key, copy the prompt into Claude and paste the answer back. You can also download one file with the whole project and add it to a Claude project or open it in Claude Code.
-- **Reading other sites' pages.** Browsers block most cross-site reads. Settings holds the code for a small relay you can deploy free on Cloudflare Workers. Without it, paste a competitor page's text by hand.
+- **Claude.** Your own API key from the Claude Console. The **Claude desk** runs ten jobs on the project's own data: find missing topics, fill a brief, plan an outline, map the entities, suggest internal links, write the missing titles and descriptions, list the questions AI search will ask, write a first draft, plan how to beat the competitor pages, and find the entities on them. Without a key, copy the prompt into Claude and paste the answer back. You can also download one file with the whole project and add it to a Claude project or open it in Claude Code.
+- **Reading other sites' pages.** Browsers block most cross-site reads. Settings holds the code for a small relay you can deploy free on Cloudflare Workers. Without it, paste a competitor page's source or text, or upload the page saved from the browser (.html or single-file .mhtml).
 
 ## Your data
 
@@ -57,7 +57,7 @@ npm run build     # type-check, then build to dist/
 
 The build uses relative paths and hash links, so `dist/` runs from any folder or static host.
 
-`scripts/walk.cjs` clicks through the main flows in a real browser: the demo, WordPress (test, draft, update, a page that went live, a deleted post, reading the site back), tasks, AI prompts, clustering, the report and a reload. WordPress there is a pretend site inside the script, and every other outside request is blocked. How to run it is at the top of the file. It needs Playwright, so it is not part of `npm test`.
+`scripts/walk.cjs` clicks through the main flows in a real browser: the demo, WordPress (test, draft, update, a page that went live, a deleted post, reading the site back), tasks, AI prompts, clustering, the competitor gap (a page added by hand, every view, the CSV), the report and a reload. WordPress there is a pretend site inside the script, and every other outside request is blocked. How to run it is at the top of the file. It needs Playwright, so it is not part of `npm test`.
 
 ## Deploy
 
@@ -70,7 +70,7 @@ src/
   engine/     the planning logic in plain JavaScript: state, saving, undo, importers,
               clustering, audit, links, entities, reports, Google, demo data
   lib/        typed helpers: Claude client, WordPress client, draft scoring, tasks
-  features/   the Claude desk and its eight jobs
+  features/   the Claude desk and its ten jobs
   screens/    one file per screen; page/ holds the six page tabs, map/ the map views
   ui/         kit.tsx (shared parts) and viz.tsx (charts, drawn in SVG)
   store.ts    React hooks over the engine state
