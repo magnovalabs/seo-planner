@@ -7,7 +7,7 @@ import { issuesFor, keywordIndex } from '@/engine/seo.js';
 import { daysBetween, nameOf, today } from '@/engine/utils.js';
 import { BUCKETS, auditAll, delta, pipeline, queryRows, quickWins, rankBuckets, type Win } from '@/lib/insights';
 import { S, allPages, current, useDerived } from '@/store';
-import { Empty, PageHead, StatTile, StatusChip, Tile, Tip } from '@/ui/kit';
+import { Empty, PageHead, StatTile, StatusChip, Tile, Tip, niceDate } from '@/ui/kit';
 import { Delta, HalfGauge, Legend, Meter, PillBar, fmt } from '@/ui/viz';
 
 const WIN_LABEL: Record<Win['kind'], { label: string; cls: string }> = {
@@ -82,7 +82,7 @@ export default function Overview() {
         lead={
           <>
             {new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}. <b className="font-semibold text-ink">{published} of {d.pipe.total} planned pages are live</b>
-            {hasPerf ? `, and search data runs to ${d.pi.A?.end || 'the last import'}.` : '; no search data imported yet.'}
+            {hasPerf ? `, and search data runs to ${d.pi.A?.end ? niceDate(d.pi.A.end) : 'the last import'}.` : '; no search data imported yet.'}
           </>
         }
         actions={
