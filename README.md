@@ -13,12 +13,12 @@ The first visit opens on a demo: two sample clients (a dental clinic and a nutri
 | Area | Screen | What it does |
 | --- | --- | --- |
 | Plan | Overview | Where the project stands, the search numbers, and the next useful jobs. |
-| | Topical map | Pillar, clusters and pages as a map, table, board, calendar, link graph or entity map. Filter by writer, status or a search word. |
+| | Topical map | One or more pillar pages, each with its clusters, topics and sub-pages at any depth. Every page has a kind: blog post, money page, location page, product page and more. Shown as a map, table, board, calendar, tree graph or entity map. Filter by writer, status or a search word. Imported lists go under the pillar you choose. |
 | | Keywords | Every keyword file you bring in, in one table, with the page that already targets each term. |
 | | Clustering | Groups search terms that share Google results, names the page each group needs, ranks the ideas, and adds them to the map. |
-| | Site structure | The site's page tree, categories and tags. Reads the existing pages and posts from WordPress. |
+| | Site structure | The site's page tree, categories and tags, each also as a tree graph. Reads the existing pages and posts from WordPress. |
 | | Titles & meta | Every title and description with length bars and the fixes still open. |
-| Page | Brief, Write, Entities, Links, Competitors, Publish | The brief, a draft editor with a live score, the entities the page should cover, the internal links it should carry and receive, a competitor gap, then **Save to WordPress as a draft**. The competitor gap sets the page next to the pages that rank (found on Google, typed in, pasted, or uploaded as saved pages) in eight views: scores, terms, entities, headings, questions, links, titles and tone, and an expert checklist. |
+| Page | Brief, Write, Entities, Links, Competitors, Publish | The brief (an outline with the keywords, questions, entities, links and AI queries of each heading, a structure graph, outlines imported from ChatGPT, Claude, Surfer or a document, keyword mapping, Google Autocomplete ideas, AI coverage and custom fields), a draft editor with a live score, the entities the page should cover, the internal links it should carry and receive, a competitor gap, then **Save to WordPress as a draft**. The competitor gap sets the page next to the pages that rank (found on Google, typed in, pasted, or uploaded as saved pages) in eight views: scores, terms, entities, headings, questions, links, titles and tone, and an expert checklist. |
 | Measure | Performance | Clicks, impressions, click rate and position against a comparison period, with notes on the chart, a rank tracker, quick wins and a change log. |
 | | Site audit | Issues from a crawl export, the sitemap and Search Console, most serious first, each with what to do and why. |
 | | AI visibility | The prompts people ask ChatGPT, Gemini, Perplexity and Google's AI answers, whether you are cited, and who is cited instead. |
@@ -57,7 +57,7 @@ npm run build     # type-check, then build to dist/
 
 The build uses relative paths and hash links, so `dist/` runs from any folder or static host.
 
-`scripts/walk.cjs` clicks through the main flows in a real browser: the demo, WordPress (test, draft, update, a page that went live, a deleted post, reading the site back), tasks, AI prompts, clustering, the competitor gap (a page added by hand, every view, the CSV), the report and a reload. WordPress there is a pretend site inside the script, and every other outside request is blocked. How to run it is at the top of the file. It needs Playwright, so it is not part of `npm test`.
+`scripts/walk.cjs` clicks through the main flows in a real browser: the demo, WordPress (test, draft, update, a page that went live, a deleted post, reading the site back), tasks, AI prompts, clustering, the competitor gap (a page added by hand, every view, the CSV), the map's pillars, sub-pages and kinds of page, the tree graphs, the brief's outline tools, the report and a reload. WordPress there is a pretend site inside the script, and every other outside request is blocked. How to run it is at the top of the file. It needs Playwright, so it is not part of `npm test`.
 
 ## Deploy
 
@@ -71,8 +71,10 @@ src/
               clustering, audit, links, entities, reports, Google, demo data
   lib/        typed helpers: Claude client, WordPress client, draft scoring, tasks
   features/   the Claude desk and its ten jobs
-  screens/    one file per screen; page/ holds the six page tabs, map/ the map views
-  ui/         kit.tsx (shared parts) and viz.tsx (charts, drawn in SVG)
+  screens/    one file per screen; page/ holds the six page tabs, map/ the map views,
+              structure/ the site graphs
+  ui/         kit.tsx (shared parts), viz.tsx (charts, drawn in SVG) and TreeGraph.tsx
+              (the tree graph the map, the site and the outline share)
   store.ts    React hooks over the engine state
   index.css   design tokens, light and dark
 ```

@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { S } from './state.js';
 import { loadDemo, removeDemo, wantsDemo } from './host.js';
-import { cur, fixWorkspace, newClient, newProject, pages, starter } from './model.js';
+import { clustersOf, cur, fixWorkspace, migrate, newClient, newCluster, newPillar, newProject, newTopic, pages, pagesOf, starter, topicKids } from './model.js';
+import { applyClusterImport, applyStructure, parseClusters, parseStructure } from './importers.js';
+import { assignKeyword, autoMapKeywords, keywordMapping, makeNode } from './outline.js';
 import { readability, slugify } from './utils.js';
-import { audit, classifyIntent, issuesFor, jsonLd, keywordIndex, suggestMeta, suggestTitle } from './seo.js';
+import { audit, classifyIntent, issuesFor, jsonLd, keywordIndex, suggestLinks, suggestMeta, suggestTitle } from './seo.js';
 import { parseDelimited } from './files.js';
 import { clusterBySerp, keywordPool, serpIndex } from './clustering.js';
 import { linkGraph } from './links.js';
@@ -111,6 +113,134 @@ describe('the demo on first open', () => {
     freshWorkspace();
     S.ws.clients[0].projects.push(newProject('Second project', starter()));
     expect(wantsDemo(S.ws)).toBe(false);
+  });
+});
+
+describe('pillars and sub-pages', () => {
+  it('lists every pillar, its clusters and the sub-pages in tree order', () => {
+    freshWorkspace();
+    const c = S.map.clusters[0];
+    const parent = c.topics[0];
+    const sub = newTopic('A sub-page', parent.id);
+    c.topics.push(sub);
+    const P2 = newPillar('Dental Clinic in Pune');
+    const c2 = newCluster('Areas we serve');
+    c2.topics.push(newTopic('Dentist in Kothrud'));
+    P2.clusters.push(c2);
+    S.map.pillars = [P2];
+    const list = pages();
+    const i = list.findIndex(e => e.page === parent);
+    expect(list[i + 1].page).toBe(sub);
+    expect(list[i + 1].depth).toBe(1);
+    expect(list[i + 1].parent).toBe(parent);
+    expect(list.filter(e => e.type === 'Pillar').map(e => e.page)).toEqual([S.map, P2]);
+    expect(list.find(e => e.page.name === 'Dentist in Kothrud').chain[0]).toBe(P2);
+    expect(clustersOf(S.map)).toContain(c2);
+    expect(topicKids(c, parent)).toEqual([sub]);
+  });
+  it('drops a parent that loops or is missing when a map is loaded', () => {
+    const m = migrate({
+      pillar: 'P',
+      clusters: [
+        {
+          name: 'C',
+          topics: [
+            { id: 'a', name: 'A', parentId: 'b' },
+            { id: 'b', name: 'B', parentId: 'a' },
+            { id: 'c', name: 'C', parentId: 'gone' },
+            { id: 'd', name: 'D', parentId: 'b' }
+          ]
+        }
+      ],
+      pillars: [{ id: 'pillar', name: 'Second', clusters: [] }, null]
+    });
+    const [a, b, c, d] = m.clusters[0].topics;
+    expect([a.parentId, b.parentId, c.parentId, d.parentId]).toEqual(['', 'a', '', 'b']);
+    expect(m.pillars.length).toBe(1);
+    expect(m.pillars[0].id).not.toBe('pillar');
+    expect(pagesOf(m).filter(e => e.type === 'Supporting topic').map(e => e.page.id)).toEqual(['a', 'b', 'd', 'c']);
+  });
+  it('reads a plan export with sub-pages and a second pillar back in', () => {
+    const csv = [
+      'Page type,Map level,Title,Parent page,Pillar,Status',
+      'Pillar page,Pillar,Main pillar,,Main pillar,Idea',
+      'Cluster page,Cluster,Costs,Main pillar,Main pillar,Idea',
+      'Blog post,Supporting topic,Implant cost,Costs,Main pillar,Idea',
+      'Blog post,Sub-page,Implant cost in Pune,Implant cost,Main pillar,Idea',
+      'Pillar page,Pillar,Dental Clinic in Pune,,Dental Clinic in Pune,Idea',
+      'Location page,Cluster,Areas,Dental Clinic in Pune,Dental Clinic in Pune,Idea',
+      'Location page,Supporting topic,Dentist in Kothrud,Areas,Dental Clinic in Pune,Idea'
+    ].join('\n');
+    const parsed = parseClusters(csv, 'plan.csv');
+    expect(parsed.pillar).toBe('Main pillar');
+    expect(parsed.extraPillars.map(P => P.name)).toEqual(['Dental Clinic in Pune']);
+    freshWorkspace();
+    const r = applyClusterImport(parsed, { mode: 'merge', source: 'Test', usePillar: false });
+    expect(r.pillars).toBe(1);
+    const costs = S.map.clusters.find(c => c.name === 'Costs');
+    const sub = costs.topics.find(t => t.name === 'Implant cost in Pune');
+    expect(sub.parentId).toBe(costs.topics.find(t => t.name === 'Implant cost').id);
+    expect(S.map.pillars[0].name).toBe('Dental Clinic in Pune');
+    expect(S.map.pillars[0].clusters[0].topics.map(t => t.name)).toEqual(['Dentist in Kothrud']);
+  });
+  it('puts an imported list under the chosen pillar, or under a new one', () => {
+    freshWorkspace();
+    const P2 = newPillar('Second');
+    S.map.pillars = [P2];
+    applyClusterImport(parseClusters('Areas\n  Dentist in Baner\n', 'list.txt'), { mode: 'merge', source: 'Test', usePillar: false, pillarId: P2.id });
+    expect(P2.clusters.map(c => c.name)).toEqual(['Areas']);
+    const r = applyClusterImport(parseClusters('Areas\n  Dentist in Aundh\n', 'list.txt'), { mode: 'merge', source: 'Test', usePillar: false, asNewPillar: true });
+    expect(r.pillars).toBe(1);
+    expect(S.map.pillars.length).toBe(2);
+  });
+  it('suggests links up to the parent topic and down to the sub-pages', () => {
+    freshWorkspace();
+    const c = S.map.clusters[0];
+    const parent = c.topics[0];
+    const sub = newTopic('Implant cost in Pune', parent.id);
+    c.topics.push(sub);
+    const list = pages();
+    suggestLinks(list.find(e => e.page === sub));
+    expect(sub.plan.links.map(r => r[0])).toContain(parent.name);
+    suggestLinks(list.find(e => e.page === parent));
+    expect(parent.plan.links.map(r => r[0])).toContain('Implant cost in Pune');
+  });
+  it('the demo has two pillars, money and location pages, and sub-pages', async () => {
+    freshWorkspace();
+    await loadDemo();
+    const list = pages();
+    expect(list.filter(e => e.type === 'Pillar').length).toBe(2);
+    expect(list.filter(e => e.depth).length).toBeGreaterThanOrEqual(3);
+    expect(list.some(e => e.type === 'Supporting topic' && e.page.meta.pageType === 'Location page')).toBe(true);
+    expect(list.some(e => e.type === 'Supporting topic' && e.page.meta.pageType === 'Money page (service)')).toBe(true);
+    // the first pillar's demo data is unchanged: its first topic still leads the map
+    expect(cur().project.map.clusters[0].topics[0].name).toMatch(/How much do dental implants cost/);
+  });
+});
+
+describe('the outline', () => {
+  it('reads a pasted outline and gives each keyword one home heading', () => {
+    const p = { brief: { 'Primary keyword': 'dental implants' }, plan: { keywords: [], suggestions: [] } };
+    p.brief.outline = makeNode('Dental implants');
+    const items = parseStructure('# Dental implants\n## How much implants cost\nKeywords: implant price\n## How long implants last\n### Caring for an implant', 'outline.md');
+    expect(items.map(i => i.level)).toEqual([1, 2, 2, 3]);
+    expect(applyStructure(p.brief.outline, items, { mode: 'replace', source: 'Test' })).toBe(3);
+    p.plan.keywords.push(['dental implants', '', '', ''], ['dental implant cost', '', '', ''], ['how long do implants last', '', '', ''], ['implant aftercare tips', '', '', '']);
+    p.plan.suggestions.push(['implant cost per tooth', '']);
+    const { done, missed } = autoMapKeywords(p);
+    const home = kw => keywordMapping(p).find(r => r.kw === kw)?.node?.heading;
+    expect(home('dental implants')).toBe('Dental implants');
+    expect(home('dental implant cost')).toBe('How much implants cost');
+    expect(home('implant cost per tooth')).toBe('How much implants cost');
+    expect(home('how long do implants last')).toBe('How long implants last');
+    expect(home('implant aftercare tips')).toBeUndefined();
+    expect(done).toBe(4);
+    expect(missed).toBe(1);
+    // moving a keyword by hand takes it off its old heading
+    const r = keywordMapping(p).find(x => x.kw === 'dental implant cost');
+    assignKeyword(p.brief.outline, r, p.brief.outline.children[1]);
+    expect(home('dental implant cost')).toBe('How long implants last');
+    expect(p.brief.outline.children[0].plan.keywords.some(x => x[0] === 'dental implant cost')).toBe(false);
   });
 });
 

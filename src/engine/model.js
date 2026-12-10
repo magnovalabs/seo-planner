@@ -21,11 +21,71 @@ export const valid = s =>
   Array.isArray(s.clusters) &&
   s.clusters.every(c => typeof c?.name === 'string' && Array.isArray(c.topics));
 
+// A map holds one or more pillars. The map object itself is the first pillar (its name is `pillar`, its id
+// 'pillar'); more pillars sit in `m.pillars`, each with its own `name` and `clusters`.
+export const pillarsOf = m => [m, ...(m?.pillars || [])];
+export const clustersOf = m => pillarsOf(m).flatMap(P => P.clusters || []);
+export const pillarOfCluster = (m, c) => pillarsOf(m).find(P => (P.clusters || []).includes(c)) || m;
+
+// Inside a cluster a topic can sit under another topic of the same cluster (a sub-page), at any depth.
+// A parent counts only when it is in the same cluster and following the parents never loops.
+/** Map of each topic in the cluster → the id of the topic it sits under ('' at the top of the cluster). */
+export function topicParents(c) {
+  const byId = new Map(c.topics.map(x => [x.id, x])),
+    eff = new Map();
+  for (const t of c.topics) {
+    let ok = !!t.parentId && t.parentId !== t.id && byId.has(t.parentId);
+    if (ok) {
+      const seen = new Set([t.id]);
+      for (let p = byId.get(t.parentId); p; p = p.parentId ? byId.get(p.parentId) : null) {
+        if (seen.has(p.id)) {
+          ok = false;
+          break;
+        }
+        seen.add(p.id);
+      }
+    }
+    eff.set(t, ok ? t.parentId : '');
+  }
+  return eff;
+}
+export const topicParentId = (c, t) => topicParents(c).get(t) || '';
+/** The topics directly under `t` (or at the top of the cluster when `t` is empty), in their saved order. */
+export function topicKids(c, t) {
+  const eff = topicParents(c),
+    id = t ? t.id : '';
+  return c.topics.filter(x => eff.get(x) === id);
+}
+export function topicDescendants(c, t) {
+  const eff = topicParents(c),
+    out = [];
+  const walk = id => c.topics.filter(x => eff.get(x) === id).forEach(k => (out.push(k), walk(k.id)));
+  walk(t.id);
+  return out;
+}
+
 export function pagesOf(m) {
-  const list = [{ page: m, type: 'Pillar', chain: [m] }];
-  for (const c of m.clusters) {
-    list.push({ page: c, type: 'Cluster', cluster: c, parent: m, chain: [m, c] });
-    for (const t of c.topics) list.push({ page: t, type: 'Supporting topic', cluster: c, parent: c, chain: [m, c, t] });
+  const list = [];
+  for (const P of pillarsOf(m)) {
+    list.push({ page: P, type: 'Pillar', chain: [P] });
+    for (const c of P.clusters) {
+      list.push({ page: c, type: 'Cluster', cluster: c, parent: P, chain: [P, c] });
+      const eff = topicParents(c),
+        kids = new Map();
+      for (const t of c.topics) {
+        const k = eff.get(t);
+        if (!kids.has(k)) kids.set(k, []);
+        kids.get(k).push(t);
+      }
+      const walk = (id, chain, depth) => {
+        for (const t of kids.get(id) || []) {
+          const ch = [...chain, t];
+          list.push({ page: t, type: 'Supporting topic', cluster: c, parent: chain[chain.length - 1], chain: ch, depth });
+          walk(t.id, ch, depth + 1);
+        }
+      };
+      walk('', [P, c], 0);
+    }
   }
   // website pages (home, money, location, resource…): any depth via parentId
   const sp = m.sitePages || [],
@@ -58,11 +118,9 @@ export function ensurePage(p) {
   return p;
 }
 
-export function migrate(m) {
-  m.id = 'pillar';
-  m.pillar = String(m.pillar ?? '');
-  m.clusters = m.clusters.filter(c => c && typeof c === 'object');
-  for (const c of m.clusters) {
+function fixClusters(P) {
+  P.clusters = (Array.isArray(P.clusters) ? P.clusters : []).filter(c => c && typeof c === 'object');
+  for (const c of P.clusters) {
     c.id ||= uid();
     c.name = String(c.name ?? '');
     c.topics = (Array.isArray(c.topics) ? c.topics : [])
@@ -71,7 +129,23 @@ export function migrate(m) {
     for (const t of c.topics) {
       t.id ||= uid();
       t.name = String(t.name ?? '');
+      t.parentId = String(t.parentId ?? '');
     }
+    // one pass in saved order clears a parent that is missing or would loop
+    for (const t of c.topics) t.parentId = topicParentId(c, t);
+  }
+}
+
+export function migrate(m) {
+  m.id = 'pillar';
+  m.pillar = String(m.pillar ?? '');
+  fixClusters(m);
+  m.pillars = (Array.isArray(m.pillars) ? m.pillars : []).filter(P => P && typeof P === 'object');
+  for (const P of m.pillars) {
+    P.id = P.id && P.id !== 'pillar' ? P.id : uid();
+    P.name = String(P.name ?? '');
+    delete P.pillars;
+    fixClusters(P);
   }
   m.sitePages = (Array.isArray(m.sitePages) ? m.sitePages : []).filter(x => x && typeof x === 'object');
   for (const x of m.sitePages) {
@@ -91,9 +165,11 @@ export function migrate(m) {
   return m;
 }
 
+export const newPillar = name => ensurePage({ id: uid(), name, clusters: [] });
+
 export const newCluster = name => ensurePage({ id: uid(), name, topics: [] });
 
-export const newTopic = name => ensurePage({ id: uid(), name });
+export const newTopic = (name, parentId = '') => ensurePage({ id: uid(), name, parentId });
 
 export const WS_KEY = 'seo-planner-workspace-v2';
 

@@ -1,5 +1,6 @@
 // The brief: what the page is for, how it shows in search, what it must cover.
-import { Copy, DownloadSimple, MagicWand, Sparkle } from '@phosphor-icons/react';
+import { useState } from 'react';
+import { Copy, Database, DownloadSimple, Eye, EyeSlash, MagicWand, Sparkle, UploadSimple } from '@phosphor-icons/react';
 import { INTENTS, SCHEMAS } from '@/engine/constants.js';
 import { copyText, download, textPx, toast } from '@/engine/host.js';
 import { TITLE_PX } from '@/engine/meta.js';
@@ -9,7 +10,10 @@ import { openClaudeDesk } from '@/features/ClaudeBridge';
 import { S, allPages, commit, type PageEntry } from '@/store';
 import { Field, Select, Tile } from '@/ui/kit';
 import { HalfGauge } from '@/ui/viz';
+import { ImportOutlineDialog, KeywordMapping, PickKeywordsDialog, StructureGraph } from './OutlineTools';
 import { BText, Checklist, LengthHint, OutlineEditor, RowsEditor } from './parts';
+
+const GRAPH_PREF = 'seo-planner-brief-graph';
 
 function SerpPreview({ page }: { page: any }) {
   const b = page.brief;
@@ -41,6 +45,17 @@ export default function BriefTab({ e }: { e: PageEntry }) {
   const titlePx = title ? Math.round(textPx(title, 20)) : 0;
   const isPillar = e.type === 'Pillar';
   const mapBrief = (S.map.brief ||= {});
+  const [importing, setImporting] = useState(false);
+  const [picking, setPicking] = useState<'' | 'keywords' | 'questions'>('');
+  const [graph, setGraphState] = useState(() => localStorage.getItem(GRAPH_PREF) !== 'hidden');
+  const setGraph = (v: boolean) => {
+    setGraphState(v);
+    try {
+      localStorage.setItem(GRAPH_PREF, v ? 'shown' : 'hidden');
+    } catch {
+      /* private window */
+    }
+  };
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
@@ -147,17 +162,46 @@ export default function BriefTab({ e }: { e: PageEntry }) {
 
         <Tile
           title="Outline"
-          info="The headings of the page, in order. Open a heading to add notes for the writer."
+          info="The headings of the page, in order. Open a heading for its notes, keywords, questions, entities, links and AI queries."
           action={
-            <button className="btn btn-soft btn-sm" onClick={() => openClaudeDesk('outline', p.id)}>
-              <Sparkle size={14} /> Ask Claude for an outline
-            </button>
+            <>
+              <button className="btn btn-outline btn-sm" onClick={() => setImporting(true)}>
+                <UploadSimple size={14} /> Import an outline
+              </button>
+              <button className="btn btn-soft btn-sm" onClick={() => openClaudeDesk('outline', p.id)}>
+                <Sparkle size={14} /> Ask Claude for an outline
+              </button>
+            </>
           }
         >
           <OutlineEditor page={p} />
         </Tile>
 
-        <Tile title="Keywords" info="Every search term this page should cover, with monthly volume from your keyword tool. The star marks the main one.">
+        <Tile
+          title="Structure graph"
+          info="The outline as a tree, with what each section covers as leaves. Click a dot to open or close it; download it as SVG or PNG to share with a writer or client."
+          action={
+            <button className="btn btn-ghost btn-sm" onClick={() => setGraph(!graph)}>
+              {graph ? <EyeSlash size={14} /> : <Eye size={14} />} {graph ? 'Hide' : 'Show'}
+            </button>
+          }
+        >
+          {graph ? <StructureGraph page={p} /> : <div className="t-meta">Hidden. Show it to see the outline as a tree.</div>}
+        </Tile>
+
+        <Tile title="Keyword mapping" info="One home heading per keyword. It keeps a keyword from being repeated in every section, and shows which ones no section covers yet.">
+          <KeywordMapping page={p} />
+        </Tile>
+
+        <Tile
+          title="Keywords"
+          info="Every search term this page should cover, with monthly volume from your keyword tool. The star marks the main one."
+          action={
+            <button className="btn btn-outline btn-sm" onClick={() => setPicking('keywords')}>
+              <Database size={14} /> Pick from your data
+            </button>
+          }
+        >
           <RowsEditor
             page={p}
             fieldKey="keywords"
@@ -170,8 +214,24 @@ export default function BriefTab({ e }: { e: PageEntry }) {
           />
         </Tile>
 
-        <Tile title="Questions to answer" info="Real questions people ask. Short answers feed the FAQ part of the page and its schema.">
+        <Tile
+          title="Questions to answer"
+          info="Real questions people ask. Short answers feed the FAQ part of the page and its schema."
+          action={
+            <button className="btn btn-outline btn-sm" onClick={() => setPicking('questions')}>
+              <Database size={14} /> Pick from your data
+            </button>
+          }
+        >
           <RowsEditor page={p} fieldKey="questions" emptyText="No questions yet. People Also Ask boxes and competitor pages are good sources." />
+        </Tile>
+
+        <Tile title="Google Autocomplete ideas" info="What Google suggests as people type the keyword. They show how people phrase the search, and the keyword mapping places them under a heading too.">
+          <RowsEditor page={p} fieldKey="suggestions" emptyText="No autocomplete ideas yet. Type the main keyword into Google and copy what it suggests, one per line." />
+        </Tile>
+
+        <Tile title="AI coverage" info="Prompts people ask ChatGPT, Gemini, Perplexity or Google's AI Overviews about this topic, and whether your page or brand is cited in the answer. The AI visibility screen collects them from every page.">
+          <RowsEditor page={p} fieldKey="aiCoverage" emptyText="No AI prompts yet. Ask the AI assistants the questions your readers ask, and note whether you are cited." />
         </Tile>
 
         <Tile title="Notes for the writer" info="Anything the writer needs that is not a heading: the opening answer, proof to use, how to close.">
@@ -194,6 +254,10 @@ export default function BriefTab({ e }: { e: PageEntry }) {
               <BText obj={b} k="Editorial review notes" area rows={2} placeholder="Fact checks, tone, compliance." />
             </Field>
           </div>
+        </Tile>
+
+        <Tile title="Custom fields" info="Anything else you track for this page, such as the reviewer, an offer code or a word count the client asked for. They go into the brief file and the CSV export.">
+          <RowsEditor page={p} fieldKey="customColumns" emptyText="No custom fields yet." />
         </Tile>
       </div>
 
@@ -222,6 +286,8 @@ export default function BriefTab({ e }: { e: PageEntry }) {
           </div>
         </section>
       </div>
+      <ImportOutlineDialog page={p} open={importing} onOpenChange={setImporting} />
+      <PickKeywordsDialog page={p} kind={picking || 'keywords'} open={!!picking} onOpenChange={o => !o && setPicking('')} />
     </div>
   );
 }

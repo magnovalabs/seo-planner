@@ -38,6 +38,8 @@ export interface PageEntry {
   cluster?: any;
   parent?: any;
   chain: any[];
+  /** How many steps a page sits below its cluster (a sub-page is 1 or more) or below the site root. */
+  depth?: number;
 }
 
 /** Settings that belong to one project (WordPress site, competitors, brand, tasks…). Created on first use. */

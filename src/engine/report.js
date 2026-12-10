@@ -6,7 +6,7 @@ import { mdToHtml } from './content.js';
 import { confirm, destructive, download, toast } from './host.js';
 import { applyStructure, parseStructure } from './importers.js';
 import { askClaude } from './integrations.js';
-import { cur, pages, proj } from './model.js';
+import { clustersOf, cur, pages, proj } from './model.js';
 import { fixOutline, keywordMapping, makeNode } from './outline.js';
 import { perfIndex, periodLabel, summarise } from './performance.js';
 import { audit, keywordIndex, outlineLines, pageUrl } from './seo.js';
@@ -180,7 +180,7 @@ export function buildReport(o) {
     sec(
       'content',
       'Content plan progress',
-      `<div class="kpis">${kpi('Pages planned', list.length, `${S.map.clusters.length} topic clusters`)}${kpi('Published', pub, '', goalPub ? { pct: (pub / goalPub) * 100, text: `${pub}/${goalPub} goal` } : null)}${kpi('Avg. SEO readiness', Math.round(list.reduce((s, e) => s + audit(e, idx).score, 0) / list.length) + '%', '')}</div>${table(
+      `<div class="kpis">${kpi('Pages planned', list.length, `${clustersOf(S.map).length} topic clusters`)}${kpi('Published', pub, '', goalPub ? { pct: (pub / goalPub) * 100, text: `${pub}/${goalPub} goal` } : null)}${kpi('Avg. SEO readiness', Math.round(list.reduce((s, e) => s + audit(e, idx).score, 0) / list.length) + '%', '')}</div>${table(
         ['Status', 'Pages'],
         byStatus.map(([s, n]) => [s, n])
       )}${o.internal ? '' : ''}`
@@ -190,7 +190,7 @@ export function buildReport(o) {
       'Topic clusters',
       table(
         ['Cluster', 'Pages', 'Published', 'Topic authority'],
-        S.map.clusters.map(cl => [
+        clustersOf(S.map).map(cl => [
           escHtml(nameOf(cl)),
           cl.topics.length + 1,
           [cl, ...cl.topics].filter(x => x.meta.status === 'Published').length,
@@ -311,6 +311,7 @@ export function exportCsv() {
     'Map level',
     'Title',
     'Parent page',
+    'Pillar',
     'Status',
     'Priority',
     'Target word count',
@@ -375,8 +376,9 @@ export function exportCsv() {
     if (e.type !== 'Pillar' && !rawName(p).trim()) continue;
     const base = {
       'Page type': pageTypeOf(e),
-      'Map level': e.type,
+      'Map level': e.type === 'Supporting topic' && e.depth ? 'Sub-page' : e.type,
       Title: rawName(p),
+      Pillar: e.type === 'Site page' ? '' : rawName(e.chain[0]),
       'Parent page': e.parent ? rawName(e.parent) : ''
     };
     const pageRow = {

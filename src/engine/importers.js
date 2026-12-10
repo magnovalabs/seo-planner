@@ -2,10 +2,10 @@ import { S } from './state.js';
 import { BRIEF_LABELS, KEYWORD_TYPES, STATUSES } from './constants.js';
 import { looksDelimited, looksJson, parseDelimited, pick, rowsToObjects } from './files.js';
 import { destructive, save } from './host.js';
-import { newCluster, newTopic } from './model.js';
+import { newCluster, newPillar, newTopic, pillarsOf } from './model.js';
 import { makeNode } from './outline.js';
 import { matchIntent, parseVolume } from './seo.js';
-import { normalize } from './utils.js';
+import { normalize, rawName, setName } from './utils.js';
 
 export function stripMarkup(t) {
   return t
@@ -176,10 +176,22 @@ export function parsePlannerCsv(objs, out, clusterNamed) {
       ? 'pillar'
       : /cluster/i.test(t)
         ? 'cluster'
-        : /blog|supporting|topic|post/i.test(t)
+        : /blog|supporting|topic|post|sub-?page/i.test(t)
           ? 'topic'
           : '';
   let pillarRec = null;
+  // a plan with several pillars: the first is the map's own, the others keep their clusters apart
+  out.extraPillars = [];
+  const extraNamed = n => out.extraPillars.find(P => normalize(P.name) === normalize(n));
+  const clusterFor = (title, parent) => {
+    const P = parent && extraNamed(parent);
+    if (!P) return clusterNamed(title);
+    let c = P.clusters.find(x => normalize(x.name) === normalize(title));
+    if (!c) P.clusters.push((c = { name: title, keyword: '', topics: [] }));
+    return c;
+  };
+  const allClusters = () => [...out.clusters, ...out.extraPillars.flatMap(P => P.clusters)];
+  const topicHome = new Map(); // a topic's title → the cluster it went into, for sub-pages under it
   for (const o of objs) {
     const k = 'map level' in o ? (/^site/i.test(o['map level']) ? '' : kind(o['map level'])) : kind(o['page type']),
       title = String(o['title'] || '').trim();
@@ -200,15 +212,37 @@ export function parsePlannerCsv(objs, out, clusterNamed) {
         customColumns: []
       };
       pagesBy.set(id, rec);
+      const parent = String(o['parent page'] || '').trim();
       if (k === 'pillar') {
-        out.pillar = title;
-        pillarRec = rec;
+        if (!pillarRec) {
+          out.pillar = title;
+          pillarRec = rec;
+        } else if (!extraNamed(title)) out.extraPillars.push({ name: title, rec, clusters: [] });
       } else if (k === 'cluster') {
-        const c = clusterNamed(title);
+        const c = clusterFor(title, parent);
         Object.assign(c, rec, { name: c.name, topics: c.topics });
         pagesBy.set(id, c);
         rec = c;
-      } else clusterNamed(String(o['parent page'] || '').trim() || 'Imported topics').topics.push(rec);
+      } else {
+        // the Pillar column (newer exports) keeps clusters of the same name apart
+        const pil = String(o['pillar'] || '').trim(),
+          XP = pil ? extraNamed(pil) : null,
+          pool = XP ? XP.clusters : pil ? out.clusters : allClusters(),
+          homeKey = n => normalize(pil) + '|' + normalize(n);
+        // a sub-page names its parent topic; it goes into that topic's cluster
+        const home = topicHome.get(homeKey(parent));
+        const named = pool.find(c => normalize(c.name) === normalize(parent));
+        if (home && !named) {
+          rec.parentName = parent;
+          home.topics.push(rec);
+          topicHome.set(homeKey(title), home);
+        } else {
+          const c =
+            named || (XP ? clusterFor(parent || 'Imported topics', XP.name) : clusterNamed(parent || 'Imported topics'));
+          c.topics.push(rec);
+          topicHome.set(homeKey(title), c);
+        }
+      }
     }
     if (o['status']) {
       for (const l of BRIEF_LABELS) {
@@ -275,7 +309,11 @@ export function lowerKeys(o) {
     : {};
 }
 
-export function applyClusterImport(parsed, { mode, source, usePillar }) {
+/**
+ * Puts parsed clusters and topics into the map. `pillarId` picks the pillar they go under (the first one by
+ * default); `asNewPillar` makes a new pillar from the imported pillar name instead.
+ */
+export function applyClusterImport(parsed, { mode, source, usePillar, pillarId = '', asNewPillar = false }) {
   const tag = source + ' · ' + new Date().toISOString().slice(0, 10);
   const seed = (p, kw, vol, intent) => {
     p.meta.source = source;
@@ -286,20 +324,15 @@ export function applyClusterImport(parsed, { mode, source, usePillar }) {
     }
   };
   let clusters = 0,
-    topics = 0;
-  const run = () => {
-    if (mode === 'replace') S.map.clusters = [];
-    if (usePillar && parsed.pillar) {
-      S.map.pillar = parsed.pillar;
-      if (parsed.pillarKeyword) seed(S.map, parsed.pillarKeyword);
-      fillFromRecord(S.map, parsed.pillarRec, tag);
-    }
-    for (const c of parsed.clusters) {
+    topics = 0,
+    pillars = 0;
+  const fill = (P, list) => {
+    for (const c of list) {
       if (!c.name.trim()) continue;
-      let cl = S.map.clusters.find(x => normalize(x.name) === normalize(c.name));
+      let cl = P.clusters.find(x => normalize(x.name) === normalize(c.name));
       if (!cl) {
         cl = newCluster(c.name.trim());
-        S.map.clusters.push(cl);
+        P.clusters.push(cl);
         clusters++;
         seed(cl, c.keyword);
       }
@@ -311,7 +344,8 @@ export function applyClusterImport(parsed, { mode, source, usePillar }) {
           if (parsed.fromPlanner) fillFromRecord(old, t, tag);
           continue;
         }
-        const tp = newTopic(t.name.trim());
+        const parent = t.parentName ? cl.topics.find(x => normalize(x.name) === normalize(t.parentName)) : null;
+        const tp = newTopic(t.name.trim(), parent?.id || '');
         seed(tp, t.keyword, t.volume, t.intent);
         if (parsed.fromPlanner) fillFromRecord(tp, t, tag);
         cl.topics.push(tp);
@@ -319,12 +353,42 @@ export function applyClusterImport(parsed, { mode, source, usePillar }) {
       }
     }
   };
-  if (mode === 'replace') destructive('Clusters replaced', run);
+  const run = () => {
+    S.map.pillars ||= [];
+    let P = pillarsOf(S.map).find(x => x.id === pillarId) || S.map;
+    if (asNewPillar) {
+      P = newPillar(String(parsed.pillar || source || 'New pillar').trim());
+      S.map.pillars.push(P);
+      pillars++;
+      if (parsed.pillarKeyword) seed(P, parsed.pillarKeyword);
+      fillFromRecord(P, parsed.pillarRec, tag);
+    } else {
+      if (mode === 'replace') P.clusters = [];
+      if (usePillar && parsed.pillar) {
+        setName(P, parsed.pillar);
+        if (parsed.pillarKeyword) seed(P, parsed.pillarKeyword);
+        fillFromRecord(P, parsed.pillarRec, tag);
+      }
+    }
+    fill(P, parsed.clusters);
+    // a planner export with more pillars brings them back as pillars of their own
+    for (const X of parsed.extraPillars || []) {
+      let Q = pillarsOf(S.map).find(x => normalize(rawName(x)) === normalize(X.name));
+      if (!Q) {
+        Q = newPillar(X.name);
+        S.map.pillars.push(Q);
+        pillars++;
+      }
+      fillFromRecord(Q, X.rec, tag);
+      fill(Q, X.clusters);
+    }
+  };
+  if (mode === 'replace' && !asNewPillar) destructive('Clusters replaced', run);
   else {
     run();
     save();
   }
-  return { clusters, topics };
+  return { clusters, topics, pillars };
 }
 
 export function parseStructure(text, name = '') {

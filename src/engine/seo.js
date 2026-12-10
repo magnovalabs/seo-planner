@@ -2,6 +2,7 @@ import { S } from './state.js';
 import { BRIEF, INTENTS, NODE_FIELDS } from './constants.js';
 import { schemaEntities } from './entities.js';
 import { changed } from './host.js';
+import { clustersOf, topicKids } from './model.js';
 import { keywordMapping, walkOutline } from './outline.js';
 import { MONEY_TYPES, SCHEMA_BY_TYPE, pageTypeOf } from './site.js';
 import {
@@ -315,7 +316,7 @@ export function issuesFor(list, idx) {
           page: e.page
         });
     }
-  for (const c of S.map.clusters)
+  for (const c of clustersOf(S.map))
     if (c.topics.length < 3)
       push({
         level: 'warn',
@@ -383,11 +384,14 @@ export function suggestLinks(e) {
   const p = e.page,
     rows = p.plan.links;
   const have = new Set(rows.map(r => normalize(r[0])));
+  // a pillar links down to its clusters; a cluster up to its pillar and down to its top-level topics; a topic up
+  // to its parent, its cluster and its pillar, down to its sub-pages, and across to a few pages beside it
+  const sameLevel = () => e.cluster.topics.filter(t => t !== p && (t.parentId || '') === (p.parentId || ''));
   const targets =
     e.type === 'Pillar'
-      ? S.map.clusters
+      ? p.clusters
       : e.type === 'Cluster'
-        ? [S.map, ...p.topics]
+        ? [e.parent, ...topicKids(p, null)]
         : e.type === 'Site page'
           ? [
               e.parent,
@@ -396,7 +400,7 @@ export function suggestLinks(e) {
                 .filter(x => x !== p && x.parentId === (p.parentId || '') && x.meta.pageType === p.meta.pageType)
                 .slice(0, 3)
             ].filter(Boolean)
-          : [e.parent, S.map, ...e.cluster.topics.filter(t => t !== p).slice(0, 3)];
+          : [...new Set([e.parent, e.cluster, e.chain[0], ...topicKids(e.cluster, p), ...sameLevel().slice(0, 3)])];
   let added = 0;
   for (const t of targets) {
     if (!rawName(t).trim()) continue;

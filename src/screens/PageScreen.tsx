@@ -5,7 +5,8 @@ import { PRIORITIES, STATUSES } from '@/engine/constants.js';
 import { nameOf, rawName } from '@/engine/utils.js';
 import { openClaudeDesk } from '@/features/ClaudeBridge';
 import { JOBS } from '@/features/claudeJobs';
-import { removePage, renamePage, setMeta, writersOf } from '@/lib/mapOps';
+import { PAGE_TYPES, pageTypeOf } from '@/engine/site.js';
+import { canRemove, removePage, renamePage, setMeta, writersOf } from '@/lib/mapOps';
 import { allPages, findPage, useEngine } from '@/store';
 import { DateField, Empty, Field, Menu, Select, TabBar, askText, confirmDialog } from '@/ui/kit';
 import BriefTab from './page/BriefTab';
@@ -52,7 +53,9 @@ export default function PageScreen() {
   const p = e.page;
   const base = '/page/' + encodeURIComponent(p.id);
   const writers = writersOf(allPages());
-  const kind = p.meta?.pageType || (e.type === 'Supporting topic' ? 'Topic' : e.type);
+  const kind = p.meta?.pageType || (e.type === 'Supporting topic' ? (e.depth ? 'Sub-page' : 'Topic') : e.type);
+  // what the page counts as when no kind is set; choosing it again clears the setting
+  const fallbackKind = pageTypeOf({ ...e, page: { ...p, meta: { ...p.meta, pageType: '' } } });
   const counts: Partial<Record<Tab, number>> = { entities: (p.semantic?.entities || []).length, competitors: (p.competitors?.items || []).length };
 
   const rename = async () => {
@@ -60,7 +63,13 @@ export default function PageScreen() {
     if (name) renamePage(p, name);
   };
   const remove = async () => {
-    if (!(await confirmDialog({ title: `Remove “${nameOf(p)}”?`, text: e.type === 'Cluster' ? 'The cluster and every topic in it are removed. You can undo this right after.' : 'The page, its brief and its draft are removed. You can undo this right after.', okLabel: 'Remove', danger: true }))) return;
+    const text =
+      e.type === 'Pillar'
+        ? 'The pillar, its clusters and every page in them are removed. You can undo this right after.'
+        : e.type === 'Cluster'
+          ? 'The cluster and every topic in it are removed. You can undo this right after.'
+          : 'The page, its brief and its draft are removed. Pages under it move up one level. You can undo this right after.';
+    if (!(await confirmDialog({ title: `Remove “${nameOf(p)}”?`, text, okLabel: 'Remove', danger: true }))) return;
     removePage(e);
     nav('/map');
   };
@@ -113,14 +122,22 @@ export default function PageScreen() {
             }
             items={[
               { label: 'Rename', icon: <PencilSimple size={15} />, onSelect: rename },
-              ...(e.type === 'Pillar' ? [] : ['sep' as const, { label: 'Remove this page', icon: <Trash size={15} />, danger: true, onSelect: remove }])
+              ...(canRemove(e) ? ['sep' as const, { label: 'Remove this page', icon: <Trash size={15} />, danger: true, onSelect: remove }] : [])
             ]}
           />
         </div>
       </header>
 
       <section className="tile mb-4 !py-4">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <Field label="Kind of page">
+            <Select
+              ariaLabel="Kind of page"
+              value={p.meta.pageType || fallbackKind}
+              options={(PAGE_TYPES as string[]).map(k => ({ value: k, label: k === fallbackKind ? `${k} (default)` : k }))}
+              onChange={v => setMeta(p, 'pageType', v === fallbackKind && e.type !== 'Site page' ? '' : v)}
+            />
+          </Field>
           <Field label="Status">
             <Select value={p.meta.status || 'Idea'} options={STATUSES as string[]} onChange={v => setMeta(p, 'status', v)} />
           </Field>

@@ -1,6 +1,6 @@
 import { S } from './state.js';
 import { dsRows } from './datasets.js';
-import { cur, pages, proj } from './model.js';
+import { clustersOf, cur, pages, proj } from './model.js';
 import { perfIndex } from './performance.js';
 import { audit, classifyIntent, keywordIndex, pageUrl, parseVolume } from './seo.js';
 import { tokensOf } from './site.js';
@@ -244,6 +244,6 @@ export function topicAuthority(c, idx) {
 
 export function siteAuthority() {
   const idx = keywordIndex(pages());
-  const a = S.map.clusters.map(c => topicAuthority(c, idx));
+  const a = clustersOf(S.map).map(c => topicAuthority(c, idx));
   return a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : 0;
 }

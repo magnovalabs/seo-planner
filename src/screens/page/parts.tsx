@@ -1,9 +1,9 @@
 // Parts shared by the tabs of one page: bound fields, the row tables, the outline tree, the checklist.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, CaretDown, CaretRight, CheckCircle, Plus, Star, Trash, WarningCircle, XCircle } from '@phosphor-icons/react';
-import { PLAN_FIELDS, SELECT_COLS } from '@/engine/constants.js';
-import { makeNode } from '@/engine/outline.js';
-import { rawName } from '@/engine/utils.js';
+import { NODE_FIELDS, PLAN_FIELDS, SELECT_COLS } from '@/engine/constants.js';
+import { makeNode, outlineId } from '@/engine/outline.js';
+import { filledRows, rawName } from '@/engine/utils.js';
 import { commit } from '@/store';
 import { Select, Tip, cn } from '@/ui/kit';
 
@@ -84,7 +84,8 @@ export function RowsEditor({ page, fieldKey, columns, primary, onPrimary, emptyT
     <div>
       {rows.length ? (
         <div className="table-wrap">
-          <table className="data">
+          {/* wide tables scroll sideways instead of squeezing the first column */}
+          <table className="data" style={{ minWidth: cols.length >= 5 ? 860 : cols.length === 4 ? 700 : undefined }}>
             <thead>
               <tr>
                 {onPrimary && <th style={{ width: 36 }} />}
@@ -175,9 +176,84 @@ export function RowsEditor({ page, fieldKey, columns, primary, onPrimary, emptyT
 }
 
 // ---------- outline
+const OPEN_HEADING = 'seo-planner:open-heading';
+
+/** Scrolls to a heading of the outline, opens its details and puts the cursor in it. */
+export function jumpToHeading(node: any) {
+  const id = outlineId(node);
+  window.dispatchEvent(new CustomEvent(OPEN_HEADING, { detail: id }));
+  requestAnimationFrame(() => {
+    const el = document.getElementById('heading-' + id) as HTMLInputElement | null;
+    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el?.focus({ preventScroll: true });
+  });
+}
+
+const NODE_COLS = Object.fromEntries((NODE_FIELDS as any[]).map(f => [f.key, f.columns])) as Record<string, string[]>;
+const DETAILS = [
+  { key: 'keywords', label: 'Keywords' },
+  { key: 'questions', label: 'Questions' },
+  { key: 'entities', label: 'Entities' },
+  { key: 'suggestions', label: 'Autocomplete' },
+  { key: 'links', label: 'Internal links' },
+  { key: 'externalLinks', label: 'Sources' },
+  { key: 'aiCoverage', label: 'AI queries' }
+];
+const countOf = (node: any, k: string) => (k === 'entities' ? (node.entities || []).filter((x: string) => x.trim()).length : filledRows(node, k).length);
+
+/** What one section has to cover: its keywords, questions, entities, links and AI queries. */
+function SectionDetails({ node }: { node: any }) {
+  const [tab, setTab] = useState('keywords');
+  node.plan ||= {};
+  node.entities ||= [];
+  return (
+    <div className="mt-3">
+      <div className="mb-2 flex flex-wrap gap-1.5" role="tablist" aria-label="What this section covers">
+        {DETAILS.map(t => {
+          const n = countOf(node, t.key);
+          return (
+            <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} className={cn('chip !h-[26px] cursor-pointer', tab === t.key && 'chip-violet')} onClick={() => setTab(t.key)}>
+              {t.label}
+              {n > 0 && <span className="opacity-70">{n}</span>}
+            </button>
+          );
+        })}
+      </div>
+      {tab === 'entities' ? (
+        <input
+          className="input input-sm"
+          value={node.entities.join(', ')}
+          placeholder="People, places, products and ideas this section names, separated by commas"
+          aria-label="Entities in this section"
+          onChange={e => {
+            node.entities = e.target.value.split(',').map(x => x.trimStart());
+            commit();
+          }}
+        />
+      ) : (
+        <RowsEditor page={node} fieldKey={tab} columns={NODE_COLS[tab]} />
+      )}
+    </div>
+  );
+}
+
 function OutlineNode({ node, level, siblings, index }: { node: any; level: number; siblings: any[] | null; index: number }) {
   const [open, setOpen] = useState(false);
   const lvl = node.level ?? level;
+  const id = outlineId(node);
+  useEffect(() => {
+    const on = (ev: Event) => (ev as CustomEvent).detail === id && setOpen(true);
+    window.addEventListener(OPEN_HEADING, on);
+    return () => window.removeEventListener(OPEN_HEADING, on);
+  }, [id]);
+  const covers = [
+    [countOf(node, 'keywords'), 'keyword'],
+    [countOf(node, 'questions'), 'question'],
+    [countOf(node, 'entities'), 'entity']
+  ]
+    .filter(([n]) => n)
+    .map(([n, w]) => `${n} ${n === 1 ? w : w === 'entity' ? 'entities' : w + 's'}`)
+    .join(' · ');
   const move = (d: -1 | 1) => {
     if (!siblings) return;
     const j = index + d;
@@ -189,11 +265,12 @@ function OutlineNode({ node, level, siblings, index }: { node: any; level: numbe
   return (
     <div>
       <div className="group flex items-center gap-1.5 py-0.5">
-        <button type="button" className="btn btn-ghost btn-sm btn-icon !h-6 !w-6" aria-label={open ? 'Hide the notes' : 'Show the notes'} onClick={() => setOpen(!open)}>
+        <button type="button" className="btn btn-ghost btn-sm btn-icon !h-6 !w-6" aria-label={open ? 'Hide the section details' : 'Show the section details'} aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? <CaretDown size={12} /> : <CaretRight size={12} />}
         </button>
         <span className={cn('chip !h-[20px] !px-1.5 !text-[10.5px] font-bold', lvl === 1 && 'chip-magenta', lvl === 2 && 'chip-violet')}>H{lvl}</span>
         <input
+          id={'heading-' + id}
           className={cn('input input-sm input-bare min-w-0 flex-1', lvl <= 2 && 'font-semibold')}
           value={node.heading}
           placeholder={lvl === 1 ? 'The page heading' : 'Section heading'}
@@ -203,7 +280,7 @@ function OutlineNode({ node, level, siblings, index }: { node: any; level: numbe
             commit();
           }}
         />
-        {notes && !open && <span className="t-meta hidden max-w-[220px] truncate md:block">{notes}</span>}
+        {!open && (covers || notes) && <span className="t-meta hidden max-w-[240px] truncate md:block">{covers || notes}</span>}
         <div className="flex flex-none items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
           {lvl < 6 && (
             <Tip content="Add a sub-section under this one">
@@ -244,7 +321,7 @@ function OutlineNode({ node, level, siblings, index }: { node: any; level: numbe
         </div>
       </div>
       {open && (
-        <div className="mb-2 ml-[62px]">
+        <div className="well mb-3 ml-[30px] mt-1 px-3 py-3">
           <textarea
             className="textarea !min-h-[60px] !text-[13px]"
             rows={2}
@@ -256,6 +333,7 @@ function OutlineNode({ node, level, siblings, index }: { node: any; level: numbe
               commit();
             }}
           />
+          <SectionDetails node={node} />
         </div>
       )}
       {node.children.length > 0 && (

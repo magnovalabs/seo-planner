@@ -212,7 +212,7 @@ export function topicTrackGroups(mode) {
   };
   for (const e of all) {
     if (mode === 'cluster') {
-      if (e.type === 'Pillar') put('pillar', 'Pillar page: ' + nameOf(S.map), e, PAGE_TYPE_COLORS['Pillar page']);
+      if (e.type === 'Pillar') put(e.page.id, 'Pillar page: ' + nameOf(e.page), e, PAGE_TYPE_COLORS['Pillar page']);
       else if (e.cluster) put(e.cluster.id, nameOf(e.cluster), e, PAGE_TYPE_COLORS['Cluster page']);
       else put('site', 'Website pages (not in a cluster)', e, '#64748b');
     } else if (mode === 'section') {

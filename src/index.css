@@ -490,6 +490,7 @@ p {
   outline: none;
 }
 .pop-item[data-highlighted],
+.pop-item[data-state='open'],
 .pop-item:hover {
   background: var(--neutral-bg);
 }

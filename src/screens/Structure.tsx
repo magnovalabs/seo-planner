@@ -2,7 +2,7 @@
 // Pages can be typed in, started from a template, or read straight from the WordPress site.
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { CloudArrowDown, DotsThree, DownloadSimple, MagicWand, Plus, Tag, Trash, TreeStructure } from '@phosphor-icons/react';
+import { CloudArrowDown, DotsThree, DownloadSimple, Graph, ListBullets, MagicWand, Plus, Tag, Trash, TreeStructure } from '@phosphor-icons/react';
 import { download, toast, wsDestructive } from '@/engine/host.js';
 import { pageUrl } from '@/engine/seo.js';
 import { PAGE_TYPES, SCHEMA_BY_TYPE, SITE_TEMPLATES, applyTemplate, applyUrlPattern, blogPosts, catPath, categoriesFromClusters, classifyUrl, ensureTag, newSitePage, postsIn, postsTagged, suggestForPost, taxo, taxonomyCsv, taxonomyIssues } from '@/engine/site.js';
@@ -10,7 +10,8 @@ import { nameOf, pathKey, slugify, uid } from '@/engine/utils.js';
 import { removePage } from '@/lib/mapOps';
 import { wpList, wpReady, type WpConnection } from '@/lib/wordpress';
 import { S, allPages, commit, projectExtras, useEngine, type PageEntry } from '@/store';
-import { Dialog, Empty, Field, Menu, PageHead, Select, StatTile, StatusChip, TabBar, Tile, askText, cn } from '@/ui/kit';
+import { Dialog, Empty, Field, Menu, PageHead, Seg, Select, StatTile, StatusChip, TabBar, Tile, askText, cn } from '@/ui/kit';
+import { TaxonomyGraph, WebsiteGraph } from './structure/Graphs';
 
 type Tab = 'pages' | 'taxonomy';
 
@@ -19,6 +20,8 @@ export default function Structure() {
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const tab = (params.get('tab') === 'taxonomy' ? 'taxonomy' : 'pages') as Tab;
+  const pageView = params.get('view') === 'graph' ? 'graph' : 'list';
+  const openPage = (id: string) => nav('/page/' + encodeURIComponent(id));
   const [adding, setAdding] = useState<{ parentId: string } | null>(null);
   const [name, setName] = useState('');
   const [type, setType] = useState('Main page');
@@ -177,7 +180,7 @@ export default function Structure() {
       <div className="mb-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatTile accent label="Website pages" value={site.length} note={`${site.filter(p => p.meta.status === 'Published').length} published`} info="Pages outside the blog plan: home, services, locations, about, contact, legal." />
         <StatTile label="Blog plan" value={all.length - site.length} note="pillar, clusters and topics" info="Pages kept in the Topical map." onOpen={() => nav('/map')} />
-        <StatTile label="Categories" value={T.categories.length} note={`${uncategorised.length} posts without one`} info="Blog categories. Each post should sit in exactly one main category." />
+        <StatTile label="Categories" value={T.categories.length} note={`${uncategorised.length} post${uncategorised.length === 1 ? '' : 's'} without one`} info="Blog categories. Each post should sit in exactly one main category." />
         <StatTile label="Tags" value={T.tags.length} note={`${T.tags.filter(t => (postsTagged(t) as any[]).length < 2).length} used on fewer than two posts`} info="Blog tags. Two to five per post is plenty; a tag used on one post only is not worth having." />
       </div>
 
@@ -193,17 +196,36 @@ export default function Structure() {
       </div>
 
       {tab === 'pages' && (
-        <section className="tile">
-          {site.length ? (
-            <div className="[&>div:first-child>div:first-child]:border-t-0">{kids('').map(p => node(p, 0))}</div>
-          ) : (
-            <Empty
-              icon={<TreeStructure size={22} />}
-              title="No website pages yet"
-              text={wpReady(wp) ? 'Read the pages from WordPress, start from a template, or add pages one by one.' : 'Start from a template for your kind of site, or add pages one by one. Connect WordPress in Settings to read the existing pages in.'}
+        <>
+          <div className="mb-3">
+            <Seg
+              value={pageView}
+              onChange={v => setParams(v === 'list' ? {} : { view: v }, { replace: true })}
+              ariaLabel="How to show the pages"
+              options={[
+                { value: 'list', label: 'List', icon: <ListBullets size={15} /> },
+                { value: 'graph', label: 'Graph', icon: <Graph size={15} /> }
+              ]}
             />
+          </div>
+          {pageView === 'graph' ? (
+            <section className="tile">
+              <WebsiteGraph onOpen={openPage} />
+            </section>
+          ) : (
+            <section className="tile">
+              {site.length ? (
+                <div className="[&>div:first-child>div:first-child]:border-t-0">{kids('').map(p => node(p, 0))}</div>
+              ) : (
+                <Empty
+                  icon={<TreeStructure size={22} />}
+                  title="No website pages yet"
+                  text={wpReady(wp) ? 'Read the pages from WordPress, start from a template, or add pages one by one.' : 'Start from a template for your kind of site, or add pages one by one. Connect WordPress in Settings to read the existing pages in.'}
+                />
+              )}
+            </section>
           )}
-        </section>
+        </>
       )}
 
       {tab === 'taxonomy' && (
@@ -417,6 +439,10 @@ export default function Structure() {
                 ))}
               </div>
             )}
+          </Tile>
+
+          <Tile title="Taxonomy graph" className="lg:col-span-2" info="The blog's categories, their sub-categories and the posts in each, as a tree. Posts without a category sit on a branch of their own.">
+            <TaxonomyGraph onOpen={openPage} />
           </Tile>
         </div>
       )}

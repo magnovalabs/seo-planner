@@ -2,6 +2,7 @@
 import { useNavigate } from 'react-router';
 import { ArrowRight, ArrowUpRight, Database, TreeStructure } from '@phosphor-icons/react';
 import { siteAuthority, topicAuthority } from '@/engine/clustering.js';
+import { clustersOf } from '@/engine/model.js';
 import { perfIndex } from '@/engine/performance.js';
 import { issuesFor, keywordIndex } from '@/engine/seo.js';
 import { daysBetween, nameOf, today } from '@/engine/utils.js';
@@ -31,7 +32,7 @@ export default function Overview() {
     const wins = quickWins(pi);
     const allWins = [...wins.striking.slice(0, 5), ...wins.ctr.slice(0, 3), ...wins.cannibal.slice(0, 2), ...wins.decay.slice(0, 3)].sort((a, b) => b.gain - a.gain).slice(0, 8);
     const idx = keywordIndex(list);
-    const clusters = S.map.clusters.map((c: any) => {
+    const clusters = clustersOf(S.map).map((c: any) => {
       const members = list.filter(e => e.cluster === c);
       return { c, pipe: pipeline(members), authority: topicAuthority(c, idx) };
     });

@@ -211,10 +211,72 @@ const ok = (name, pass, extra = '') => { results.push([pass ? 'PASS' : 'FAIL', n
   await page.waitForTimeout(400);
   ok('a competitor can be removed, with Undo offered', (await cards()) === c0 && (await page.getByRole('button', { name: 'Undo' }).count()) > 0);
 
-  // ---- Map: the pillar is drawn
+  // ---- Map: pillars, sub-pages and kinds of page
   await go('map');
   const mapText0 = await page.locator('main').innerText().catch(() => '');
-  ok('map renders the pillar', /Dental Implants/i.test(mapText0));
+  ok('map renders both demo pillars', /Dental Implants/i.test(mapText0) && /Dental Clinic in Pune/.test(mapText0) && (await page.getByText('Pillar page 2 of 2').count()) === 1);
+  await page.getByRole('button', { name: 'More for Dentist in Kothrud' }).click();
+  await page.getByRole('menuitem', { name: 'Add a sub-page under it' }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill('Dentist near Kothrud depot');
+  await page.getByRole('button', { name: 'Add sub-page' }).click();
+  await page.waitForTimeout(400);
+  const subRow = page.locator('[data-depth="1"]').filter({ has: page.locator('input[value="Dentist near Kothrud depot"]') });
+  ok('a sub-page goes under its topic and takes its kind of page', (await subRow.count()) === 1 && /Location/.test(await subRow.first().innerText()));
+  await page.getByRole('button', { name: 'More for Dentist in Baner' }).click();
+  await page.getByRole('menuitem', { name: /Kind of page/ }).hover();
+  await page.waitForTimeout(300);
+  await page.getByRole('menuitem', { name: /^Money page/ }).click();
+  await page.waitForTimeout(300);
+  const baner = page.locator('[data-depth]').filter({ has: page.locator('input[value="Dentist in Baner"]') });
+  ok('the kind of page can be changed from the menu', /Money page/.test(await baner.first().innerText()));
+  await page.getByRole('button', { name: 'New pillar' }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill('Cosmetic dentistry in Pune');
+  await page.getByRole('button', { name: 'Add pillar' }).click();
+  await page.waitForTimeout(400);
+  ok('a new pillar can be added', (await page.getByText('Pillar page 3 of 3').count()) === 1);
+
+  // ---- the tree graphs: map, website, categories, outline
+  await go('map?view=graph');
+  await page.getByRole('button', { name: 'Close to the first level' }).click();
+  await page.waitForTimeout(300);
+  await page.getByRole('button', { name: /^Dental Clinic in Pune, closed/ }).click();
+  await page.waitForTimeout(300);
+  ok('a closed branch of the map graph opens, with its details card', (await page.getByRole('button', { name: /^Dental Clinic in Pune, open/ }).count()) === 1 && (await page.getByRole('dialog', { name: 'Details' }).count()) === 1);
+  await page.getByPlaceholder('Find in the graph').fill('viman');
+  await page.waitForTimeout(300);
+  ok('a search opens the branch that holds the match', (await page.getByRole('button', { name: /^Dentist in Viman Nagar/ }).count()) === 1);
+  const [graphSvg] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'SVG', exact: true }).click()]);
+  ok('the graph downloads as SVG', /topical-map-graph\.svg$/.test(graphSvg.suggestedFilename()), graphSvg.suggestedFilename());
+  await go('structure?view=graph');
+  ok('the website graph starts with the blog plan closed', (await page.getByRole('button', { name: /^Dental Implants: The Complete Guide, closed/ }).count()) === 1 && (await page.getByRole('button', { name: /^Services, open/ }).count()) === 1);
+  await go('structure?tab=taxonomy');
+  ok('the categories graph shows the blog, its categories and the posts without one', (await page.getByRole('button', { name: /^Blog, open/ }).count()) === 1 && (await page.getByRole('button', { name: /^No category yet/ }).count()) === 1);
+
+  // ---- brief: section details, outline graph, keyword mapping, import (previewed, not applied), keyword picker
+  await go('page/' + encodeURIComponent(pageId));
+  const outlineTile = page.locator('section.tile', { has: page.locator('h2', { hasText: /^Outline$/ }) });
+  await outlineTile.getByRole('button', { name: 'Show the section details' }).nth(1).click();
+  await outlineTile.getByRole('tab', { name: /Entities/ }).click();
+  ok('a heading opens with its keywords, questions and entities', (await outlineTile.getByLabel('Entities in this section').inputValue()).length > 0);
+  const graphTile = page.locator('section.tile', { has: page.locator('h2', { hasText: 'Structure graph' }) });
+  await graphTile.locator('[data-node][aria-label^="Full mouth dental implants cost"]').click();
+  await graphTile.getByRole('button', { name: 'Edit the heading' }).click();
+  await page.waitForTimeout(600);
+  ok('the outline graph jumps to the heading', (await page.evaluate(() => document.activeElement && document.activeElement.value)) === 'Full mouth dental implants cost');
+  ok('keyword mapping lists every keyword with its heading', /of \d+ keywords placed/.test(await page.locator('section.tile', { has: page.locator('h2', { hasText: 'Keyword mapping' }) }).innerText()));
+  for (const t of ['Google Autocomplete ideas', 'AI coverage', 'Custom fields']) ok(`the brief has “${t}”`, (await page.locator('h2', { hasText: t }).count()) === 1);
+  await outlineTile.getByRole('button', { name: 'Import an outline' }).click();
+  await page.getByLabel('The outline to import').fill('# Test\n## Section A\nKeywords: alpha, beta\n### Sub A1\n## Section B');
+  await page.waitForTimeout(300);
+  ok('a pasted outline is previewed', /4 headings found · 2 keywords/i.test(await page.getByRole('dialog').innerText()));
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  const kwTile = page.locator('section.tile', { has: page.locator('h2', { hasText: /^Keywords$/ }) });
+  const kwRows0 = await kwTile.locator('tbody tr').count();
+  await kwTile.getByRole('button', { name: 'Pick from your data' }).click();
+  await page.getByRole('dialog').locator('tbody tr').first().getByRole('checkbox').click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Add 1 keyword$/ }).click();
+  await page.waitForTimeout(300);
+  ok('a keyword can be picked from the keyword data', (await kwTile.locator('tbody tr').count()) === kwRows0 + 1);
 
   // ---- Reports: preview is built
   await go('reports');

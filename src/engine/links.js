@@ -1,7 +1,7 @@
 import { S } from './state.js';
 import { siteHostOf } from './clustering.js';
 import { dsRows } from './datasets.js';
-import { pages, proj } from './model.js';
+import { pages, pillarsOf, proj, topicParents } from './model.js';
 import { pageUrl } from './seo.js';
 import { tokensOf } from './site.js';
 import { hostOf, pathKey } from './utils.js';
@@ -110,25 +110,33 @@ export function hubSpokeCheck(g) {
     return u ? pathKey(u) : '';
   };
   const has = (a, b) => a && b && g.nodes.get(a)?.out.has(b);
-  const out = [],
-    pillar = url(S.map);
-  for (const c of S.map.clusters) {
-    const cu = url(c);
-    const need = [];
-    if (cu && pillar) {
-      if (!has(cu, pillar)) need.push({ from: c, to: S.map, why: 'cluster → pillar' });
-      if (!has(pillar, cu)) need.push({ from: S.map, to: c, why: 'pillar → cluster' });
+  const out = [];
+  for (const P of pillarsOf(S.map)) {
+    const pillar = url(P);
+    for (const c of P.clusters) {
+      const cu = url(c);
+      const need = [];
+      if (cu && pillar) {
+        if (!has(cu, pillar)) need.push({ from: c, to: P, why: 'cluster → pillar' });
+        if (!has(pillar, cu)) need.push({ from: P, to: c, why: 'pillar → cluster' });
+      }
+      const eff = topicParents(c);
+      for (const t of c.topics) {
+        const tu = url(t);
+        if (!tu) continue;
+        // a sub-page hangs off its parent topic, a topic off the cluster page
+        const pid = eff.get(t) || '',
+          up = (pid && c.topics.find(x => x.id === pid)) || c,
+          uu = url(up),
+          sub = up !== c;
+        if (uu && !has(tu, uu)) need.push({ from: t, to: up, why: sub ? 'sub-page → its parent topic' : 'topic → its cluster page' });
+        if (uu && !has(uu, tu)) need.push({ from: up, to: t, why: sub ? 'parent topic → sub-page' : 'cluster page → topic' });
+        const sibs = c.topics.filter(x => x !== t && (eff.get(x) || '') === pid && url(x));
+        if (sibs.length && !sibs.some(x => has(tu, url(x))))
+          need.push({ from: t, to: sibs[0], why: 'topic → at least one sibling topic' });
+      }
+      out.push({ c, pillar: P, need, mapped: [c, ...c.topics].filter(url).length });
     }
-    for (const t of c.topics) {
-      const tu = url(t);
-      if (!tu) continue;
-      if (cu && !has(tu, cu)) need.push({ from: t, to: c, why: 'topic → its cluster page' });
-      if (cu && !has(cu, tu)) need.push({ from: c, to: t, why: 'cluster page → topic' });
-      const sibs = c.topics.filter(x => x !== t && url(x));
-      if (sibs.length && !sibs.some(x => has(tu, url(x))))
-        need.push({ from: t, to: sibs[0], why: 'topic → at least one sibling topic' });
-    }
-    out.push({ c, need, mapped: [c, ...c.topics].filter(url).length });
   }
   return out;
 }

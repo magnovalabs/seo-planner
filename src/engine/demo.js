@@ -3,7 +3,7 @@ import { extractPage } from './competitor.js';
 import { KEYWORD_TYPES } from './constants.js';
 import { EXPECTED_CTR } from './datasets.js';
 import { makeZip } from './files.js';
-import { migrate, newCluster, newProject, newTopic, pagesOf } from './model.js';
+import { migrate, newCluster, newPillar, newProject, newTopic, pagesOf } from './model.js';
 import { makeNode } from './outline.js';
 import { pageUrl, suggestLinks, suggestMeta, suggestTitle } from './seo.js';
 import { SCHEMA_BY_TYPE, categoriesFromClusters, ensureTag, newSitePage, taxo } from './site.js';
@@ -278,6 +278,166 @@ export const DEMO_SITE = {
   ]
 };
 
+// A second pillar for a local practice: money pages and location pages, with sub-pages under some of them.
+// Same order as DEMO_SITE; a cluster or topic can carry its pages at [9] and its kind of page at [10].
+export const DEMO_SITE2 = {
+  pillar: [
+    'Dental Clinic in Pune',
+    'dental clinic in pune',
+    6600,
+    'Transactional',
+    'dental-clinic-pune',
+    'Writing',
+    null,
+    [
+      ['best dental clinic in pune', 1900, 'Transactional'],
+      ['dentist in pune', 4400, 'Transactional']
+    ],
+    ['How much does a dental check-up cost in Pune?']
+  ],
+  clusters: [
+    [
+      'Treatments in Pune',
+      'dental treatment in pune',
+      1300,
+      'Transactional',
+      'treatments',
+      'Brief ready',
+      null,
+      [['dental clinic treatments', 590, 'Commercial']],
+      [],
+      [
+        [
+          'Teeth whitening in Pune',
+          'teeth whitening in pune',
+          1600,
+          'Transactional',
+          'teeth-whitening',
+          'Published',
+          [8.4, 11.2],
+          [['teeth whitening cost in pune', 880, 'Commercial']],
+          ['How long does teeth whitening last?'],
+          [],
+          'Money page (service)'
+        ],
+        [
+          'Root canal treatment in Pune',
+          'root canal treatment in pune',
+          2400,
+          'Transactional',
+          'root-canal',
+          'Brief ready',
+          null,
+          [['painless root canal pune', 320, 'Transactional']],
+          ['Is a root canal painful?'],
+          [
+            [
+              'Root canal cost in Pune',
+              'root canal cost in pune',
+              1000,
+              'Commercial',
+              'cost',
+              'Idea',
+              null,
+              [],
+              ['Is a root canal cheaper than an extraction?'],
+              [],
+              'Money page (service)'
+            ]
+          ],
+          'Money page (service)'
+        ],
+        [
+          'Dental veneers in Pune',
+          'veneers in pune',
+          880,
+          'Transactional',
+          'veneers',
+          'Writing',
+          null,
+          [['veneers cost in pune', 480, 'Commercial']],
+          [],
+          [
+            [
+              'Composite vs porcelain veneers',
+              'composite vs porcelain veneers',
+              1300,
+              'Informational',
+              'composite-vs-porcelain',
+              'Researching',
+              null,
+              [],
+              ['Which veneers last longer?'],
+              [],
+              ''
+            ]
+          ],
+          'Money page (service)'
+        ]
+      ],
+      'Money page (service)'
+    ],
+    [
+      'Areas we serve',
+      'dentist near me pune',
+      2900,
+      'Transactional',
+      'areas',
+      'Idea',
+      null,
+      [],
+      [],
+      [
+        [
+          'Dentist in Kothrud',
+          'dentist in kothrud',
+          1000,
+          'Transactional',
+          'dentist-kothrud',
+          'Published',
+          [5.2, 6.9],
+          [['dental clinic kothrud', 590, 'Transactional']],
+          [],
+          [],
+          'Location page'
+        ],
+        ['Dentist in Baner', 'dentist in baner', 720, 'Transactional', 'dentist-baner', 'Writing', null, [], [], [], 'Location page'],
+        [
+          'Dentist in Viman Nagar',
+          'dentist in viman nagar',
+          590,
+          'Transactional',
+          'dentist-viman-nagar',
+          'Idea',
+          null,
+          [],
+          [],
+          [],
+          'Location page'
+        ]
+      ],
+      'Location page'
+    ]
+  ]
+};
+
+/** Each page of the second pillar with its address, in map order. */
+function demoSite2Paths() {
+  const out = [],
+    root = '/' + DEMO_SITE2.pillar[4];
+  out.push({ spec: DEMO_SITE2.pillar, path: root });
+  for (const c of DEMO_SITE2.clusters) {
+    out.push({ spec: c, path: root + '/' + c[4] });
+    const sub = (list, path) =>
+      list.forEach(t => {
+        out.push({ spec: t, path: path + '/' + t[4] });
+        sub(t[9] || [], path + '/' + t[4]);
+      });
+    sub(c[9], '/pune');
+  }
+  return out;
+}
+
 export const DEMO_PARAS = [
   'Dental implants replace missing teeth with a titanium or zirconia post that fuses with the jawbone, topped with a custom crown. Because the post acts like a natural root, an implant protects the bone and lets you chew normally.',
   'The total price depends on how many teeth you replace, the materials you choose, and whether you need extra work such as a bone graft or sinus lift. A single implant with crown usually costs far more than a bridge at first, but it can last decades with good care.',
@@ -290,20 +450,23 @@ export const DEMO_PARAS = [
 
 export function demoProject(rng) {
   const tag = (s, daysAgo = 14) => `${s} · ${addDays(today(), -daysAgo)}`;
-  const mk = (spec, type) => {
+  // r: the random sequence to draw from; the second pillar has its own, so the first pillar's demo data stays put
+  const mk = (spec, type, r = rng) => {
     const [name, kw, vol, intent, slug, status, , extra, qs] = spec;
     const p =
       type === 'pillar'
         ? migrate({ pillar: name, clusters: [] })
-        : type === 'cluster'
-          ? newCluster(name)
-          : newTopic(name);
+        : type === 'pillar2'
+          ? newPillar(name)
+          : type === 'cluster'
+            ? newCluster(name)
+            : newTopic(name);
     p.meta.status = status;
-    p.meta.priority = ['High', 'Medium', 'Low'][Math.floor(rng() * 3)];
-    p.meta.owner = ['Priya (writer)', 'Arjun (SEO)', 'Neha (writer)'][Math.floor(rng() * 3)];
-    p.meta.wordTarget = String(type === 'pillar' ? 3500 : type === 'cluster' ? 2200 : 1500);
-    p.meta.due = addDays(today(), Math.floor(rng() * 40) - 10);
-    p.meta.source = type === 'topic' && rng() < 0.5 ? 'Claude' : '';
+    p.meta.priority = ['High', 'Medium', 'Low'][Math.floor(r() * 3)];
+    p.meta.owner = ['Priya (writer)', 'Arjun (SEO)', 'Neha (writer)'][Math.floor(r() * 3)];
+    p.meta.wordTarget = String(type === 'pillar' || type === 'pillar2' ? 3500 : type === 'cluster' ? 2200 : 1500);
+    p.meta.due = addDays(today(), Math.floor(r() * 40) - 10);
+    p.meta.source = type === 'topic' && r() < 0.5 ? 'Claude' : '';
     Object.assign(p.brief, {
       'Primary keyword': kw,
       'Page intent': intent,
@@ -340,6 +503,53 @@ export function demoProject(rng) {
     }
     m.clusters.push(c);
   }
+  const rng2 = demoRng(7041);
+  // a question big enough for a page of its own, as a sub-page of the insurance topic
+  const insurance = m.clusters[0].topics[1];
+  const medicare = mk(
+    [
+      'Does Medicare cover dental implants?',
+      'does medicare cover dental implants',
+      1300,
+      'Informational',
+      'does-medicare-cover-dental-implants',
+      'Idea',
+      null,
+      [['medicare dental implants', 590, 'Informational']],
+      ['What does Medicare Advantage pay for implants?']
+    ],
+    'topic',
+    rng2
+  );
+  medicare.parentId = insurance.id;
+  medicare.brief['Parent path'] = '/blog';
+  m.clusters[0].topics.push(medicare);
+  // the second pillar: a local clinic page with its treatments (money pages) and the areas it serves (location pages)
+  const local = p => {
+    p.brief.Audience = 'Adults in Pune looking for a dentist they can trust';
+    p.brief['Call to action'] = 'Book a visit at the Pune clinic';
+    return p;
+  };
+  const P2 = local(mk(DEMO_SITE2.pillar, 'pillar2', rng2));
+  P2.brief['Parent path'] = '';
+  for (const cs of DEMO_SITE2.clusters) {
+    const c = local(mk(cs, 'cluster', rng2));
+    c.brief['Parent path'] = '/' + DEMO_SITE2.pillar[4];
+    if (cs[10]) c.meta.pageType = cs[10];
+    const put = (list, parentId, path) => {
+      for (const ts of list) {
+        const t = local(mk(ts, 'topic', rng2));
+        t.parentId = parentId;
+        t.brief['Parent path'] = path;
+        if (ts[10]) t.meta.pageType = ts[10];
+        c.topics.push(t);
+        put(ts[9] || [], t.id, path + '/' + ts[4]);
+      }
+    };
+    put(cs[9], '', '/pune');
+    P2.clusters.push(c);
+  }
+  m.pillars = [P2];
   // a fully written brief, a half-done brief and a pillar brief, so the checklist shows all three states
   const full = m.clusters[0].topics[0],
     half = m.clusters[1].topics[1];
@@ -537,17 +747,24 @@ export function demoDatasets(m, rng) {
   };
   walk(DEMO_SITE.pillar, 'pillar');
   const jitter = (v, f = 0.25) => v * (1 - f + rng() * 2 * f);
+  // the second pillar's pages draw from their own sequence, so every number of the first pillar stays as it was
+  const specs2 = demoSite2Paths(),
+    paths2 = new Set(specs2.map(s => s.path)),
+    rng2 = demoRng(9157),
+    jitter2 = (v, f = 0.25) => v * (1 - f + rng2() * 2 * f);
   const rowsFor = which => {
     const qp = [];
-    for (const { spec, path } of specs) {
+    for (const { spec, path } of [...specs, ...specs2]) {
       const pos = spec[6];
       if (!pos) continue;
-      const base = pos[which];
+      const base = pos[which],
+        r = paths2.has(path) ? rng2 : rng,
+        jit = paths2.has(path) ? jitter2 : jitter;
       const queries = [[spec[1], spec[2], 0], ...spec[7].map(([k, v], i) => [k, v, 2 + i * 1.7])];
       for (const [q, vol, off] of queries) {
-        const p = Math.max(1, base + off + (rng() - 0.5) * 1.2);
-        const impr = Math.round(jitter(vol * (p <= 10 ? 0.85 : p <= 20 ? 0.35 : 0.08) * 0.93));
-        let ctr = EXPECTED_CTR(p) * jitter(1, 0.3);
+        const p = Math.max(1, base + off + (r() - 0.5) * 1.2);
+        const impr = Math.round(jit(vol * (p <= 10 ? 0.85 : p <= 20 ? 0.35 : 0.08) * 0.93));
+        let ctr = EXPECTED_CTR(p) * jit(1, 0.3);
         if (spec[4] === 'types' && q === spec[1]) ctr = 0.9; // demo: ranks #3 but almost nobody clicks → "Low CTR" opportunity
         qp.push(['', q, DEMO_ORIGIN + path, Math.round((impr * ctr) / 100), impr, round2(ctr), round2(p)]);
       }
@@ -662,18 +879,21 @@ export function demoDatasets(m, rng) {
         'analytics',
         ['page', 'sessions', 'users', 'engagement', 'conversions'],
         Object.entries(ga(which)).map(([path, clicks]) => {
-          const s = Math.round(clicks * jitter(1.7) + 20);
-          return [path, s, Math.round(s * 0.82), round2(jitter(58, 0.2)), Math.round(s * jitter(0.035))];
+          const jit = paths2.has(path) ? jitter2 : jitter;
+          const s = Math.round(clicks * jit(1.7) + 20);
+          return [path, s, Math.round(s * 0.82), round2(jit(58, 0.2)), Math.round(s * jit(0.035))];
         }),
         which ? B : A,
         { file: 'ga4-pages.csv' }
       )
     );
   // keyword research datasets
-  const allKw = specs.flatMap(({ spec, path }) => [
-    [spec[1], spec[2], spec[3], spec[6]?.[0], path],
-    ...spec[7].map(([k, v, i]) => [k, v, i, spec[6] ? spec[6][0] + 3 : '', path])
-  ]);
+  const kwRows = list =>
+    list.flatMap(({ spec, path }) => [
+      [spec[1], spec[2], spec[3], spec[6]?.[0], path],
+      ...spec[7].map(([k, v, i]) => [k, v, i, spec[6] ? spec[6][0] + 3 : '', path])
+    ]);
+  const allKw = kwRows(specs);
   const ideas = [
     ['dental implant specialist', 2400, 'Transactional'],
     ['zirconia implants', 1900, 'Commercial'],
@@ -709,6 +929,15 @@ export function demoDatasets(m, rng) {
           Math.round(jitter(50, 0.4)),
           round2(jitter(5, 0.5)),
           '',
+          i.toLowerCase()
+        ]),
+        ...kwRows(specs2).map(([k, v, i, p, path]) => [
+          k,
+          p ? round2(p) : '',
+          v,
+          Math.round(jitter2(40, 0.4)),
+          round2(jitter2(3.5, 0.5)),
+          p ? DEMO_ORIGIN + path : '',
           i.toLowerCase()
         ])
       ],
@@ -764,7 +993,7 @@ export function demoDatasets(m, rng) {
       { file: 'alsoasked-dental-implants.json', ago: 4 }
     )
   );
-  demoLiveSite(out, rng, specs);
+  demoLiveSite(out, rng, specs, specs2, rng2);
   return out;
 }
 
@@ -1093,8 +1322,9 @@ export const DEMO_LIVE_EXTRA = [
   ]
 ];
 
-export function demoLiveSite(out, rng, specs) {
-  const jit = (v, f = 0.2) => v * (1 - f + rng() * 2 * f);
+export function demoLiveSite(out, rng, specs, specs2 = [], rng2 = rng) {
+  const jit = (v, f = 0.2) => v * (1 - f + rng() * 2 * f),
+    jit2 = (v, f = 0.2) => v * (1 - f + rng2() * 2 * f);
   // Search Console rows for live pages that are not in the topic map
   for (const which of [0, 1])
     for (const [path, , , , , , , q, vol, pos] of DEMO_LIVE_EXTRA) {
@@ -1127,7 +1357,20 @@ export function demoLiveSite(out, rng, specs) {
     words,
     lm(200 + rng() * 900)
   ]);
-  const all = [...mapped, ...extra];
+  const mapped2 = specs2
+    .filter(({ spec }) => spec[5] === 'Published' || spec[6])
+    .map(({ spec, path }) => [
+      path,
+      spec[0] + ' | BrightSmile Dental',
+      spec[0],
+      `${spec[0]} at BrightSmile: prices, what to expect and how to book a visit.`,
+      200,
+      'Indexable',
+      Math.round(jit2(900, 0.4)),
+      lm(rng2() * 120)
+    ]);
+  const all = [...mapped, ...extra, ...mapped2],
+    first = mapped.length + extra.length;
   out.push({
     id: uid(),
     name: 'brightsmile.example sitemap',
@@ -1152,7 +1395,7 @@ export function demoLiveSite(out, rng, specs) {
     end: '',
     role: '',
     cols: ['page', 'title', 'h1', 'meta', 'status', 'indexability', 'words', 'inlinks'],
-    rows: all.map(r => [DEMO_ORIGIN + r[0], r[1], r[2], r[3], r[4], r[5], r[6], Math.round(jit(14, 0.8))])
+    rows: all.map((r, i) => [DEMO_ORIGIN + r[0], r[1], r[2], r[3], r[4], r[5], r[6], Math.round((i < first ? jit : jit2)(14, 0.8))])
   });
 }
 
@@ -1386,6 +1629,14 @@ export function demoLinksDataset(m, rng) {
       if (sib && rng() < 0.5) link(url(t), url(sib), sib.brief['Primary keyword']);
     });
   });
+  // the Pune pages that are live: the home page and the services page link to them
+  for (const P of m.pillars || [])
+    for (const c of P.clusters)
+      for (const t of c.topics)
+        if (t.meta.status === 'Published') {
+          link(DEMO_ORIGIN + '/', url(t), t.name);
+          link(DEMO_ORIGIN + '/services', url(t), t.brief['Primary keyword']);
+        }
   link(DEMO_ORIGIN + '/blog/teeth-whitening-cost', DEMO_ORIGIN + '/services/teeth-whitening', 'teeth whitening');
   link(DEMO_ORIGIN + '/blog/veneers-guide', DEMO_ORIGIN + '/blog/dental-veneers-cost', 'veneers');
   link(DEMO_ORIGIN + '/blog/dental-veneers-cost', DEMO_ORIGIN + '/blog/old-promo', 'summer offer');
@@ -1481,8 +1732,9 @@ export function demoWebsite(proj0) {
   sp('Privacy policy', 'Legal / policy', '', 'privacy-policy', '', { meta: { status: 'Published' } });
   onMap(m, () => {
     categoriesFromClusters();
+    // the implant tags belong to the implant guide's posts, not to the Pune clinic's pages
     const T = taxo(),
-      posts = pagesOf(m).filter(e => e.type === 'Supporting topic');
+      posts = pagesOf(m).filter(e => e.type === 'Supporting topic' && e.chain[0] === m);
     const tag = n => ensureTag(n),
       add = (pg, ...names) => {
         pg.meta.tags ??= [];

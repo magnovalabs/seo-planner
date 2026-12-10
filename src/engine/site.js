@@ -6,7 +6,7 @@ import { decodeBytes, gunzipBytes, isZip, readFileText, unzip, zipEntryBytes } f
 import { cwvVerdict } from './google.js';
 import { save } from './host.js';
 import { linkGraph } from './links.js';
-import { cur, ensurePage, pages, proj } from './model.js';
+import { cur, ensurePage, pages, pillarsOf, proj } from './model.js';
 import { makeNode } from './outline.js';
 import { mapPagesByPath, perfIndex, summarise } from './performance.js';
 import { pageUrl } from './seo.js';
@@ -672,37 +672,43 @@ export function ensureTag(name) {
 export function categoriesFromClusters() {
   const T = taxo();
   let added = 0;
-  let parent = T.categories.find(c => c.pillarId === 'pillar' || normalize(c.name) === normalize(S.map.pillar));
-  if (!parent && S.map.pillar.trim()) {
-    parent = {
-      id: uid(),
-      name: (S.map.brief['Primary keyword'] ? titleCase(S.map.brief['Primary keyword']) : S.map.pillar).trim(),
-      slug: slugify(S.map.brief['Primary keyword'] || S.map.pillar, false),
-      parentId: '',
-      pillarId: 'pillar',
-      keyword: S.map.brief['Primary keyword'] || ''
-    };
-    T.categories.push(parent);
-    added++;
-  }
-  for (const c of S.map.clusters) {
-    if (!c.name.trim()) continue;
-    let cat = T.categories.find(x => x.pillarId === c.id || normalize(x.name) === normalize(c.name));
-    if (!cat) {
-      cat = {
+  // one parent category per pillar, one child category per cluster under it
+  for (const P of pillarsOf(S.map)) {
+    const pid = P === S.map ? 'pillar' : P.id,
+      pname = rawName(P),
+      kw = P.brief['Primary keyword'] || '';
+    let parent = T.categories.find(c => c.pillarId === pid || (pname.trim() && normalize(c.name) === normalize(pname)));
+    if (!parent && pname.trim()) {
+      parent = {
         id: uid(),
-        name: c.name.trim(),
-        slug: slugify(c.name, false),
-        parentId: parent?.id || '',
-        pillarId: c.id,
-        keyword: c.brief['Primary keyword'] || ''
+        name: (kw ? titleCase(kw) : pname).trim(),
+        slug: slugify(kw || pname, false),
+        parentId: '',
+        pillarId: pid,
+        keyword: kw
       };
-      T.categories.push(cat);
+      T.categories.push(parent);
       added++;
     }
-    for (const t of c.topics) {
-      t.meta.cats ??= [];
-      if (!t.meta.cats.length) t.meta.cats.push(cat.id);
+    for (const c of P.clusters) {
+      if (!c.name.trim()) continue;
+      let cat = T.categories.find(x => x.pillarId === c.id || normalize(x.name) === normalize(c.name));
+      if (!cat) {
+        cat = {
+          id: uid(),
+          name: c.name.trim(),
+          slug: slugify(c.name, false),
+          parentId: parent?.id || '',
+          pillarId: c.id,
+          keyword: c.brief['Primary keyword'] || ''
+        };
+        T.categories.push(cat);
+        added++;
+      }
+      for (const t of c.topics) {
+        t.meta.cats ??= [];
+        if (!t.meta.cats.length) t.meta.cats.push(cat.id);
+      }
     }
   }
   return added;

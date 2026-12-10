@@ -3,13 +3,13 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { Database, DownloadSimple, Plus, Question, Trash, UploadSimple } from '@phosphor-icons/react';
-import { FIELDS, FIELD_ORDER, KIND_LABELS, QUESTION_RE, buildDataset, datasetsFrom, dsRows, mapTermIndex, prepFile, previousPeriod } from '@/engine/datasets.js';
+import { FIELDS, FIELD_ORDER, KIND_LABELS, buildDataset, datasetsFrom, prepFile, previousPeriod } from '@/engine/datasets.js';
 import { SAMPLE_FILES, sampleCompareCsv, sampleGscZip } from '@/engine/demo.js';
 import { SOURCES, readPicked } from '@/engine/files.js';
 import { download, downloadBlob, toast, wsDestructive } from '@/engine/host.js';
-import { classifyIntent } from '@/engine/seo.js';
 import { addDays, nameOf, normalize, today } from '@/engine/utils.js';
-import { queryRows } from '@/lib/insights';
+import { clustersOf } from '@/engine/model.js';
+import { keywordPool, type KwRow } from '@/lib/insights';
 import { addTopic } from '@/lib/mapOps';
 import { S, allPages, commit, current, useDerived, useEngine } from '@/store';
 import { Check2, DataTable, DateField, Dialog, Empty, Field, FileButton, Menu, PageHead, Select, StatTile, TabBar, Tile, confirmDialog, niceDate, type Col } from '@/ui/kit';
@@ -236,19 +236,6 @@ function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
 }
 
 // ---------- screen
-interface KwRow {
-  kw: string;
-  volume: number | null;
-  kd: number | null;
-  clicks: number | null;
-  impressions: number | null;
-  position: number | null;
-  intent: string;
-  page: string;
-  pageId: string;
-  from: string;
-  question: boolean;
-}
 type Tab = 'keywords' | 'questions' | 'files';
 
 export default function Keywords() {
@@ -263,56 +250,7 @@ export default function Keywords() {
   const [viewing, setViewing] = useState<any>(null);
   const project = current().project;
 
-  const rows = useDerived<KwRow[]>(() => {
-    const idx = mapTermIndex() as Map<string, { e: any; how: string }[]>;
-    const m = new Map<string, KwRow>();
-    const get = (kw: string, from: string) => {
-      const k = normalize(kw);
-      if (!k) return null;
-      let r = m.get(k);
-      if (!r) {
-        const hit = idx.get(k)?.[0];
-        r = { kw: String(kw).trim(), volume: null, kd: null, clicks: null, impressions: null, position: null, intent: '', page: hit ? nameOf(hit.e.page) : '', pageId: hit ? hit.e.page.id : '', from, question: QUESTION_RE.test(String(kw).trim()) };
-        m.set(k, r);
-      } else if (!r.from.includes(from)) r.from += ', ' + from;
-      return r;
-    };
-    for (const e of allPages()) {
-      const pk = e.page.brief?.['Primary keyword'];
-      if (pk) get(pk, 'Plan');
-      for (const r of e.page.plan?.keywords || []) {
-        const x = r[0] && get(r[0], 'Plan');
-        if (x) {
-          if (Number(r[1])) x.volume = Math.max(x.volume || 0, Number(r[1]));
-          if (r[2] && !x.intent) x.intent = r[2];
-        }
-      }
-      for (const r of e.page.plan?.questions || []) {
-        const x = r[0] && get(r[0], 'Plan');
-        if (x) x.question = true;
-      }
-    }
-    for (const d of project.datasets) {
-      if (d.kind !== 'keywords' && d.kind !== 'questions') continue;
-      for (const r of dsRows(d) as any[]) {
-        const x = get(r.query || r.question, d.source);
-        if (!x) continue;
-        if (d.kind === 'questions' || r.question) x.question = true;
-        if (Number(r.volume)) x.volume = Math.max(x.volume || 0, Number(r.volume));
-        if (r.difficulty !== '' && r.difficulty != null && x.kd == null) x.kd = Number(r.difficulty);
-        if (r.intent && !x.intent) x.intent = String(r.intent).split(/[,/]/)[0].trim();
-      }
-    }
-    for (const q of queryRows()) {
-      const x = get(q.query, 'Search Console');
-      if (!x) continue;
-      x.clicks = q.clicks;
-      x.impressions = q.impressions;
-      x.position = q.position;
-    }
-    for (const r of m.values()) if (!r.intent) r.intent = classifyIntent(r.kw);
-    return [...m.values()];
-  });
+  const rows = useDerived<KwRow[]>(keywordPool);
 
   const base = rows.filter(r => (tab === 'questions' ? r.question : !r.question));
   const shown = base.filter(r => (only === 'unmapped' ? !r.pageId : only === 'mapped' ? !!r.pageId : only === 'page2' ? r.position != null && r.position > 10.5 && r.position <= 20.5 : true));
@@ -325,12 +263,13 @@ export default function Keywords() {
     setSel(n);
   };
   const pageOpts = allPages().map(e => ({ value: e.page.id, label: `${e.type === 'Cluster' ? 'Cluster: ' : e.type === 'Pillar' ? 'Pillar: ' : ''}${nameOf(e.page)}` }));
-  const clusterOpts = (S.map.clusters as any[]).map(c => ({ value: 'new:' + c.id, label: `New topics in “${nameOf(c)}”` }));
+  const clusterOpts = (clustersOf(S.map) as any[]).map(c => ({ value: 'new:' + c.id, label: `New topics in “${nameOf(c)}”` }));
 
   const apply = () => {
     if (!target || !chosen.length) return;
     if (target.startsWith('new:')) {
-      const c = (S.map.clusters as any[]).find(x => x.id === target.slice(4));
+      const c = (clustersOf(S.map) as any[]).find(x => x.id === target.slice(4));
+      if (!c) return;
       for (const r of chosen) {
         const topic: any = addTopic(c, r.kw.replace(/^./, ch => ch.toUpperCase()));
         topic.brief ||= {};

@@ -6,7 +6,7 @@ import { competitorModel, gapReport, ownPageData } from '@/engine/competitor.js'
 import { mergeAiEntities } from '@/engine/entities.js';
 import { destructive } from '@/engine/host.js';
 import { applyStructure, parseStructure } from '@/engine/importers.js';
-import { newCluster, newTopic } from '@/engine/model.js';
+import { clustersOf, newCluster, newTopic, pillarsOf, topicKids } from '@/engine/model.js';
 import { fixOutline, makeNode } from '@/engine/outline.js';
 import { WRITER_SYSTEM, briefContext } from '@/engine/report.js';
 import { pageUrl } from '@/engine/seo.js';
@@ -38,13 +38,23 @@ export function projectContext() {
   const lines = [
     `Client: ${client.name}${client.niche ? ' (' + client.niche + ')' : ''}`,
     client.website ? `Website: ${client.website}` : '',
-    `Project: ${project.name}`,
-    '',
-    `Pillar page: ${nameOf(m)}${m.brief?.['Primary keyword'] ? ' [keyword: ' + m.brief['Primary keyword'].trim() + ']' : ''}`
-  ].filter((l, i) => l || i === 3);
-  for (const c of m.clusters) {
-    lines.push(`- Cluster: ${nameOf(c)}${c.brief?.['Primary keyword'] ? ' [keyword: ' + c.brief['Primary keyword'].trim() + ']' : ''}`);
-    for (const t of c.topics) lines.push(`  - ${nameOf(t)}${t.brief?.['Primary keyword'] ? ' [keyword: ' + t.brief['Primary keyword'].trim() + ']' : ''} (${t.meta?.status || 'Idea'})`);
+    `Project: ${project.name}`
+  ].filter(Boolean);
+  const kw = (p: any) => (p.brief?.['Primary keyword']?.trim() ? ' [keyword: ' + p.brief['Primary keyword'].trim() + ']' : '');
+  const kind = (p: any) => (p.meta?.pageType ? ' {' + p.meta.pageType + '}' : '');
+  for (const P of pillarsOf(m)) {
+    lines.push('', `Pillar page: ${nameOf(P)}${kw(P)}`);
+    for (const c of P.clusters) {
+      lines.push(`- Cluster: ${nameOf(c)}${kw(c)}`);
+      // sub-pages sit one step deeper under the topic they belong to
+      const walk = (parent: any, depth: number) => {
+        for (const t of topicKids(c, parent)) {
+          lines.push(`${'  '.repeat(depth + 1)}- ${nameOf(t)}${kw(t)}${kind(t)} (${t.meta?.status || 'Idea'})`);
+          walk(t, depth + 1);
+        }
+      };
+      walk(null, 0);
+    }
   }
   const site = (m.sitePages || []).map((x: any) => `- ${nameOf(x)} (${x.meta?.pageType || 'page'})`);
   if (site.length) lines.push('', 'Other website pages:', ...site.slice(0, 80));
@@ -71,9 +81,9 @@ export const JOBS: Job[] = [
     system: STRATEGIST,
     maxTokens: 8000,
     build: (_p, note) =>
-      `Here is a topical map for a client website.\n\n${projectContext()}\n\nFind the gaps: topics a searcher in this niche expects that the map does not cover yet. Propose 10 to 20 new supporting topics. Put each one in an existing cluster when it fits, or in a new cluster when it truly needs one. Give each topic one main keyword phrased the way people search, and its search intent (Informational, Commercial, Transactional or Navigational). Do not repeat a topic that is already there.${note ? '\n\nExtra direction from the SEO: ' + note : ''}\n\n${JSON_ONLY} Shape:\n{"type":"topics","add":[{"cluster":"cluster name","topic":"page title","keyword":"main keyword","intent":"Informational"}]}`,
+      `Here is a topical map for a client website.\n\n${projectContext()}\n\nFind the gaps: topics a searcher in this niche expects that the map does not cover yet. Propose 10 to 20 new supporting topics. Put each one in an existing cluster when it fits, or in a new cluster when it truly needs one. Give each topic one main keyword phrased the way people search, and its search intent (Informational, Commercial, Transactional or Navigational). Do not repeat a topic that is already there.${pillarsOf(S.map).length > 1 ? ' The map has more than one pillar: name the pillar each topic belongs under.' : ''}${note ? '\n\nExtra direction from the SEO: ' + note : ''}\n\n${JSON_ONLY} Shape:\n{"type":"topics","add":[{${pillarsOf(S.map).length > 1 ? '"pillar":"pillar name",' : ''}"cluster":"cluster name","topic":"page title","keyword":"main keyword","intent":"Informational"}]}`,
     apply: answer => {
-      const data = parseJsonAnswer<{ add?: { cluster?: string; topic?: string; keyword?: string; intent?: string }[] }>(answer);
+      const data = parseJsonAnswer<{ add?: { pillar?: string; cluster?: string; topic?: string; keyword?: string; intent?: string }[] }>(answer);
       const rows = (data.add || []).filter(r => r?.topic && String(r.topic).trim());
       if (!rows.length) throw new Error('No topics found in this answer.');
       let topics = 0,
@@ -81,10 +91,11 @@ export const JOBS: Job[] = [
       destructive('Topics from Claude added', () => {
         for (const r of rows) {
           const cname = String(r.cluster || 'New ideas').trim();
-          let c = S.map.clusters.find((x: any) => normalize(x.name) === normalize(cname));
+          const P = r.pillar ? pillarsOf(S.map).find((x: any) => normalize(rawName(x)) === normalize(r.pillar)) : null;
+          let c = (P ? P.clusters : clustersOf(S.map)).find((x: any) => normalize(x.name) === normalize(cname));
           if (!c) {
             c = newCluster(cname);
-            S.map.clusters.push(c);
+            (P || S.map).clusters.push(c);
             clusters++;
           }
           if (c.topics.some((t: any) => normalize(t.name) === normalize(r.topic))) continue;

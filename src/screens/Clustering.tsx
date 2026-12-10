@@ -7,7 +7,7 @@ import { clusterBySerp, describeCluster, groupClusters, keywordPool, prioritySco
 import { mapTermIndex } from '@/engine/datasets.js';
 import { destructive, save, toast } from '@/engine/host.js';
 import { fetchSerp } from '@/engine/integrations.js';
-import { newCluster, newTopic } from '@/engine/model.js';
+import { clustersOf, newCluster, newTopic } from '@/engine/model.js';
 import { nameOf, normalize } from '@/engine/utils.js';
 import { S, current, useDerived } from '@/store';
 import { Check2, Empty, Field, InfoTip, Menu, PageHead, Select, StatTile, Tip, cn, confirmDialog } from '@/ui/kit';
@@ -80,10 +80,11 @@ export default function Clustering() {
     t.meta.priority = idea.score >= R.top * 0.5 ? 'High' : idea.score >= R.top * 0.15 ? 'Medium' : 'Low';
     return t;
   };
-  const clusterNamed = (name: string) => S.map.clusters.find((x: any) => normalize(nameOf(x)) === normalize(name));
+  // new clusters go under the first pillar; an existing cluster of the same name, under any pillar, is reused
+  const clusterNamed = (name: string) => clustersOf(S.map).find((x: any) => normalize(nameOf(x)) === normalize(name));
   const addIdea = (idea: PageIdea, clusterId: string) => {
     destructive(`“${sentence(idea.head.keyword)}” added to the map`, () => {
-      let c = S.map.clusters.find((x: any) => x.id === clusterId);
+      let c = clustersOf(S.map).find((x: any) => x.id === clusterId);
       if (!c) {
         c = newCluster(idea.group);
         S.map.clusters.push(c);
@@ -317,7 +318,7 @@ export default function Clustering() {
                                 items={[
                                   { heading: 'Put this page under' },
                                   ...(home ? [] : [{ label: `A new cluster “${i.group}”`, icon: <Plus size={15} />, onSelect: () => addIdea(i, '') }]),
-                                  ...S.map.clusters.map((c: any) => ({ label: nameOf(c), hint: home === c ? 'same topic' : undefined, onSelect: () => addIdea(i, c.id) }))
+                                  ...clustersOf(S.map).map((c: any) => ({ label: nameOf(c), hint: home === c ? 'same topic' : undefined, onSelect: () => addIdea(i, c.id) }))
                                 ]}
                               />
                             )}

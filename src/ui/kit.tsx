@@ -104,29 +104,53 @@ export function Select({
 // ---------- menu
 export type MenuItem =
   | { label: ReactNode; icon?: ReactNode; onSelect: () => void; danger?: boolean; disabled?: boolean; hint?: string }
+  | { label: ReactNode; icon?: ReactNode; items: MenuItem[]; disabled?: boolean; hint?: string }
   | { heading: string }
   | 'sep';
+function MenuItems({ items }: { items: MenuItem[] }) {
+  return (
+    <>
+      {items.map((it, i) =>
+        it === 'sep' ? (
+          <div key={i} className="pop-sep" />
+        ) : 'heading' in it ? (
+          <div key={i} className="pop-label">
+            {it.heading}
+          </div>
+        ) : 'items' in it ? (
+          <DropdownMenu.Sub key={i}>
+            <DropdownMenu.SubTrigger className="pop-item" disabled={it.disabled}>
+              {it.icon}
+              <span>{it.label}</span>
+              <span className="ml-auto flex items-center gap-1.5 pl-4 text-[11.5px] text-ink-3">
+                {it.hint}
+                <CaretRight size={12} weight="bold" />
+              </span>
+            </DropdownMenu.SubTrigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.SubContent className="pop" sideOffset={6} alignOffset={-6} collisionPadding={10}>
+                <MenuItems items={it.items} />
+              </DropdownMenu.SubContent>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Sub>
+        ) : (
+          <DropdownMenu.Item key={i} className={cn('pop-item', it.danger && 'danger')} disabled={it.disabled} onSelect={it.onSelect}>
+            {it.icon}
+            <span>{it.label}</span>
+            {it.hint && <span className="ml-auto pl-4 text-[11.5px] text-ink-3">{it.hint}</span>}
+          </DropdownMenu.Item>
+        )
+      )}
+    </>
+  );
+}
 export function Menu({ trigger, items, align = 'end' }: { trigger: ReactNode; items: MenuItem[]; align?: 'start' | 'end' }) {
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content className="pop" align={align} sideOffset={6} collisionPadding={10}>
-          {items.map((it, i) =>
-            it === 'sep' ? (
-              <div key={i} className="pop-sep" />
-            ) : 'heading' in it ? (
-              <div key={i} className="pop-label">
-                {it.heading}
-              </div>
-            ) : (
-              <DropdownMenu.Item key={i} className={cn('pop-item', it.danger && 'danger')} disabled={it.disabled} onSelect={it.onSelect}>
-                {it.icon}
-                <span>{it.label}</span>
-                {it.hint && <span className="ml-auto pl-4 text-[11.5px] text-ink-3">{it.hint}</span>}
-              </DropdownMenu.Item>
-            )
-          )}
+          <MenuItems items={items} />
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>

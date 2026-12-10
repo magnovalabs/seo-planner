@@ -1,8 +1,9 @@
 // Numbers several screens share, worked out once from the project's pages and imported data.
-import { EXPECTED_CTR } from '@/engine/datasets.js';
+import { EXPECTED_CTR, QUESTION_RE, dsRows, mapTermIndex } from '@/engine/datasets.js';
+import { cur } from '@/engine/model.js';
 import { mapPagesByPath, perfIndex, refreshQueue } from '@/engine/performance.js';
-import { audit, keywordIndex } from '@/engine/seo.js';
-import { nameOf, pathKey } from '@/engine/utils.js';
+import { audit, classifyIntent, keywordIndex } from '@/engine/seo.js';
+import { nameOf, normalize, pathKey } from '@/engine/utils.js';
 import { allPages, type PageEntry } from '@/store';
 
 export interface PageAudit {
@@ -171,6 +172,72 @@ export function quickWins(pi = perfIndex()) {
   decay.sort((a, b) => b.gain - a.gain);
 
   return { striking, ctr, cannibal, decay };
+}
+
+export interface KwRow {
+  kw: string;
+  volume: number | null;
+  kd: number | null;
+  clicks: number | null;
+  impressions: number | null;
+  position: number | null;
+  intent: string;
+  page: string;
+  pageId: string;
+  from: string;
+  question: boolean;
+}
+
+/** Every keyword and question the project knows: from the plan, the imported keyword files and Search Console. */
+export function keywordPool(): KwRow[] {
+  const idx = mapTermIndex() as Map<string, { e: any; how: string }[]>;
+  const m = new Map<string, KwRow>();
+  const get = (kw: string, from: string) => {
+    const k = normalize(kw);
+    if (!k) return null;
+    let r = m.get(k);
+    if (!r) {
+      const hit = idx.get(k)?.[0];
+      r = { kw: String(kw).trim(), volume: null, kd: null, clicks: null, impressions: null, position: null, intent: '', page: hit ? nameOf(hit.e.page) : '', pageId: hit ? hit.e.page.id : '', from, question: QUESTION_RE.test(String(kw).trim()) };
+      m.set(k, r);
+    } else if (!r.from.includes(from)) r.from += ', ' + from;
+    return r;
+  };
+  for (const e of allPages()) {
+    const pk = e.page.brief?.['Primary keyword'];
+    if (pk) get(pk, 'Plan');
+    for (const r of e.page.plan?.keywords || []) {
+      const x = r[0] && get(r[0], 'Plan');
+      if (x) {
+        if (Number(r[1])) x.volume = Math.max(x.volume || 0, Number(r[1]));
+        if (r[2] && !x.intent) x.intent = r[2];
+      }
+    }
+    for (const r of e.page.plan?.questions || []) {
+      const x = r[0] && get(r[0], 'Plan');
+      if (x) x.question = true;
+    }
+  }
+  for (const d of (cur() as any).project.datasets) {
+    if (d.kind !== 'keywords' && d.kind !== 'questions') continue;
+    for (const r of dsRows(d) as any[]) {
+      const x = get(r.query || r.question, d.source);
+      if (!x) continue;
+      if (d.kind === 'questions' || r.question) x.question = true;
+      if (Number(r.volume)) x.volume = Math.max(x.volume || 0, Number(r.volume));
+      if (r.difficulty !== '' && r.difficulty != null && x.kd == null) x.kd = Number(r.difficulty);
+      if (r.intent && !x.intent) x.intent = String(r.intent).split(/[,/]/)[0].trim();
+    }
+  }
+  for (const q of queryRows()) {
+    const x = get(q.query, 'Search Console');
+    if (!x) continue;
+    x.clicks = q.clicks;
+    x.impressions = q.impressions;
+    x.position = q.position;
+  }
+  for (const r of m.values()) if (!r.intent) r.intent = classifyIntent(r.kw);
+  return [...m.values()];
 }
 
 export const refreshList = (pi = perfIndex()) => refreshQueue(pi) as { e: PageEntry; age: number | null; last: string; x: any; y: any; declining: boolean }[];
